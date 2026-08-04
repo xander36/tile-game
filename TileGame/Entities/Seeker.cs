@@ -42,7 +42,7 @@ public class Seeker : Creature
         _facing   = _wanderDir;
     }
 
-    public void Update(Player player, TileMap map, GameTime gameTime)
+    public void Update(Player player, TileMap map, GameTime gameTime, WorldObjectMap objects = null)
     {
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
         TickTimers(dt);
@@ -68,20 +68,17 @@ public class Seeker : Creature
                 if (_attackTimer <= 0f)
                 {
                     _attackTimer = AttackCooldown;
-                    player.TakeDamage(Damage, Vector2.Normalize(toPlayer), map);
+                    player.TakeDamage(Damage, Vector2.Normalize(toPlayer), map, objects);
                 }
             }
             else
             {
-                Chase(toPlayer, dt, map);
-                _facing = MathF.Abs(toPlayer.X) >= MathF.Abs(toPlayer.Y)
-                    ? (toPlayer.X > 0 ? Direction.East : Direction.West)
-                    : (toPlayer.Y > 0 ? Direction.South : Direction.North);
+                Chase(toPlayer, dt, map, objects);
             }
         }
         else
         {
-            Wander(dt, map);
+            Wander(dt, map, objects);
         }
 
         _animTimer += dt;
@@ -92,24 +89,29 @@ public class Seeker : Creature
         }
     }
 
-    private void Chase(Vector2 toPlayer, float dt, TileMap map)
+    private void Chase(Vector2 toPlayer, float dt, TileMap map, WorldObjectMap objects)
     {
-        var sx = MathF.Sign(toPlayer.X);
-        var sy = MathF.Sign(toPlayer.Y);
-        if (_rng.Next(2) == 0)
+        if (IsMoving) { AdvanceStep(dt, _speed); return; }
+
+        Direction? xDir = toPlayer.X > 0 ? Direction.East : toPlayer.X < 0 ? Direction.West : null;
+        Direction? yDir = toPlayer.Y > 0 ? Direction.South : toPlayer.Y < 0 ? Direction.North : null;
+        var order = _rng.Next(2) == 0 ? new[] { xDir, yDir } : new[] { yDir, xDir };
+
+        foreach (var dir in order)
         {
-            if (!TryMove(new Vector2(sx, 0) * _speed * dt, map))
-                TryMove(new Vector2(0, sy) * _speed * dt, map);
-        }
-        else
-        {
-            if (!TryMove(new Vector2(0, sy) * _speed * dt, map))
-                TryMove(new Vector2(sx, 0) * _speed * dt, map);
+            if (dir.HasValue && TryStartStep(DirectionVectorFor(dir.Value), map, objects))
+            {
+                _facing = dir.Value;
+                AdvanceStep(dt, _speed);
+                return;
+            }
         }
     }
 
-    private void Wander(float dt, TileMap map)
+    private void Wander(float dt, TileMap map, WorldObjectMap objects)
     {
+        if (IsMoving) { AdvanceStep(dt, _speed * 0.4f); return; }
+
         _wanderTimer -= dt;
         if (_wanderTimer <= 0f)
         {
@@ -118,15 +120,10 @@ public class Seeker : Creature
             _facing = _wanderDir;
         }
 
-        var dir = _wanderDir switch
-        {
-            Direction.North => new Vector2(0, -1),
-            Direction.South => new Vector2(0,  1),
-            Direction.East  => new Vector2( 1, 0),
-            Direction.West  => new Vector2(-1, 0),
-            _ => Vector2.Zero
-        };
-        TryMove(dir * _speed * 0.4f * dt, map);
+        if (TryStartStep(DirectionVectorFor(_wanderDir), map, objects))
+            AdvanceStep(dt, _speed * 0.4f);
+        else
+            _wanderTimer = 0f; // blocked — roll a fresh direction next tick instead of idling against it
     }
 
     public void Draw(SpriteBatch sb)

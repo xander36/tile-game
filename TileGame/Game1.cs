@@ -10,6 +10,17 @@ using TileGame.World;
 
 namespace TileGame;
 
+public enum Scene { Dungeon, Overworld }
+
+public class SceneState
+{
+    public TileMap Map;
+    public Texture2D TileSheet;
+    public WorldObjectMap Objects;
+    public List<Seeker> Enemies;
+    public Vector2 Spawn;
+}
+
 public class Game1 : Game
 {
     private const float Scale    = 3f;
@@ -27,15 +38,21 @@ public class Game1 : Game
     private readonly Camera     _camera = new();
     private Hud _hud;
 
-    private TileMap _map;
+    private readonly Dictionary<Scene, SceneState> _scenes = new();
+    private Scene _currentScene = Scene.Overworld;
+
     private Player _player;
-    private List<Seeker> _enemies;
-    private IReadOnlyList<EnemySpawn> _enemySpawns;
 
     private Texture2D _dungeonSheet;
+    private Texture2D _overworldTilesSheet;
     private Texture2D _oozeSheet;
     private Texture2D _ratSheet;
     private Texture2D _playerSheet;
+    private Texture2D _playerLiftingSheet;
+    private Texture2D _worldObjectsSheet;
+    private Texture2D _hudIconsSheet;
+    private Texture2D _fontSheet;
+    private IReadOnlyDictionary<WorldObjectType, Texture2D> _directionalHeldSheets;
 
     private readonly Random _rng = new();
 
@@ -57,37 +74,75 @@ public class Game1 : Game
     {
         _spriteBatch  = new SpriteBatch(GraphicsDevice);
         _dungeonSheet = Content.Load<Texture2D>("dungeon_tiles");
+        _overworldTilesSheet = Content.Load<Texture2D>("overworld_tiles");
         _oozeSheet    = Content.Load<Texture2D>("ooze_sprites");
         _ratSheet     = Content.Load<Texture2D>("grey_rat_sprites");
         _playerSheet  = Content.Load<Texture2D>("human_sprites");
-        _hud          = new Hud(GraphicsDevice);
-
-        var (map, spawn, enemySpawns) = MapLoader.Load("Content/Maps/dungeon_0");
-        _map         = map;
-        _enemySpawns = enemySpawns;
-        _player      = new Player(spawn, _playerSheet);
-        SpawnEnemies();
-    }
-
-    private void SpawnEnemies()
-    {
-        _enemies = new List<Seeker>();
-        foreach (var e in _enemySpawns)
+        _playerLiftingSheet = Content.Load<Texture2D>("human_sprites_lifting");
+        _worldObjectsSheet = Content.Load<Texture2D>("world_objects");
+        _hudIconsSheet     = Content.Load<Texture2D>("hud_icons");
+        _fontSheet         = Content.Load<Texture2D>("font_3x5");
+        _directionalHeldSheets = new Dictionary<WorldObjectType, Texture2D>
         {
-            var (sheet, health, speed) = e.Type switch
-            {
-                'r' or 'R' => (_ratSheet,  2, 65f),
-                _          => (_oozeSheet, 3, 50f),
-            };
-            _enemies.Add(new Seeker(e.Position, sheet, health, damage: 1, speed, _rng));
-        }
+            [WorldObjectType.Stick]    = Content.Load<Texture2D>("held_stick"),
+            [WorldObjectType.CrudeAxe] = Content.Load<Texture2D>("held_axe"),
+        };
+        _hud          = new Hud(GraphicsDevice, _hudIconsSheet, _fontSheet);
+
+        _scenes[Scene.Dungeon]   = LoadScene(Scene.Dungeon);
+        _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
+
+        _player = new Player(_scenes[_currentScene].Spawn, _playerSheet, _playerLiftingSheet);
     }
+
+    private SceneState LoadScene(Scene scene)
+    {
+        var directory    = scene == Scene.Dungeon ? "Content/Maps/dungeon_0" : "Content/Maps/overworld_0";
+        var defs         = scene == Scene.Dungeon ? MapLoader.DungeonDefs : MapLoader.OverworldDefs;
+        var tileSheet    = scene == Scene.Dungeon ? _dungeonSheet : _overworldTilesSheet;
+        var spawnEnemies = scene == Scene.Dungeon;
+
+        var (map, spawn, enemySpawns, objectSpawns) = MapLoader.Load(directory, defs);
+
+        var objects = new WorldObjectMap();
+        foreach (var spawnObj in objectSpawns)
+        {
+            int tx = (int)(spawnObj.Position.X / TileMap.TileSize);
+            int ty = (int)(spawnObj.Position.Y / TileMap.TileSize);
+            objects.Set(tx, ty, MakeWorldObject(spawnObj.Type));
+        }
+
+        var enemies = new List<Seeker>();
+        if (spawnEnemies)
+        {
+            foreach (var e in enemySpawns)
+            {
+                var (sheet, health, speed) = e.Type switch
+                {
+                    'r' or 'R' => (_ratSheet,  2, 65f),
+                    _          => (_oozeSheet, 3, 50f),
+                };
+                enemies.Add(new Seeker(e.Position, sheet, health, damage: 1, speed, _rng));
+            }
+        }
+
+        return new SceneState { Map = map, TileSheet = tileSheet, Objects = objects, Enemies = enemies, Spawn = spawn };
+    }
+
+    private static WorldObject MakeWorldObject(char type) => type switch
+    {
+        'T' => new WorldObject(WorldObjectType.Tree,  isNatural: true),
+        'S' => new WorldObject(WorldObjectType.Stick,  isNatural: true),
+        'F' => new WorldObject(WorldObjectType.Flint,  isNatural: true),
+        _   => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
 
     protected override void Update(GameTime gameTime)
     {
         if (Keyboard.GetState().IsKeyDown(Keys.Escape)) Exit();
 
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        var scene = _scenes[_currentScene];
 
         if (_player.IsDead)
         {
@@ -96,16 +151,24 @@ public class Game1 : Game
             {
                 _deathTimer = 0f;
                 _player.Respawn();
-                SpawnEnemies();
+                _scenes[_currentScene] = LoadScene(_currentScene);
             }
         }
         else
         {
             _input.Update();
-            _player.Update(_input, _map, _enemies, gameTime);
 
-            foreach (var enemy in _enemies)
-                enemy.Update(_player, _map, gameTime);
+            if (_input.JustPressed(Keys.Tab))
+            {
+                _currentScene = _currentScene == Scene.Dungeon ? Scene.Overworld : Scene.Dungeon;
+                scene = _scenes[_currentScene];
+                _player.WarpTo(scene.Spawn);
+            }
+
+            _player.Update(_input, scene.Map, scene.Enemies, gameTime, scene.Objects);
+
+            foreach (var enemy in scene.Enemies)
+                enemy.Update(_player, scene.Map, gameTime, scene.Objects);
 
             _camera.Follow(
                 _player.Position,
@@ -119,25 +182,24 @@ public class Game1 : Game
     protected override void Draw(GameTime gameTime)
     {
         GraphicsDevice.Clear(Color.Black);
+        var scene = _scenes[_currentScene];
 
         // World draw (camera-transformed)
         _spriteBatch.Begin(
             samplerState: SamplerState.PointClamp,
             transformMatrix: _camera.GetTransform(Scale));
 
-        _map.Draw(_spriteBatch, _dungeonSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
+        scene.Map.Draw(_spriteBatch, scene.TileSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _worldObjectsSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
 
-        foreach (var enemy in _enemies)
-            enemy.Draw(_spriteBatch);
-
-        _player.Draw(_spriteBatch);
+        DrawYSorted(scene);
 
         _spriteBatch.End();
 
         // Screen-space UI (no transform)
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
-        _hud.Draw(_spriteBatch, _player, WindowW, WindowH);
+        _hud.Draw(_spriteBatch, _player, WindowW, WindowH, scene.Objects);
 
         if (_player.IsDead)
         {
@@ -148,5 +210,31 @@ public class Game1 : Game
         _spriteBatch.End();
 
         base.Draw(gameTime);
+    }
+
+    // Tall world objects (trees, logs, stacks, tables), enemies, and the player all occlude
+    // each other by how far south (down-screen) they are, so they're collected into one sorted
+    // pass rather than the player always drawing on top of trees regardless of position.
+    private void DrawYSorted(SceneState scene)
+    {
+        var drawables = new List<(float SortY, Action Draw)>();
+
+        foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, WindowW / (int)Scale, WindowH / (int)Scale))
+        {
+            var destRect = new Rectangle((int)pos.X, (int)pos.Y, TileMap.TileSize, TileMap.TileSize);
+            var srcRect = WorldObjectMap.SourceRectFor(obj.Type);
+            drawables.Add((pos.Y + TileMap.TileSize, () => _spriteBatch.Draw(_worldObjectsSheet, destRect, srcRect, Color.White)));
+        }
+
+        foreach (var enemy in scene.Enemies)
+        {
+            if (enemy.IsDead) continue;
+            drawables.Add((enemy.Position.Y + TileMap.TileSize, () => enemy.Draw(_spriteBatch)));
+        }
+
+        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _worldObjectsSheet, _directionalHeldSheets)));
+
+        drawables.Sort((a, b) => a.SortY.CompareTo(b.SortY));
+        foreach (var (_, draw) in drawables) draw();
     }
 }
