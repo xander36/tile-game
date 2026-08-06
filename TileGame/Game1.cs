@@ -49,10 +49,10 @@ public class Game1 : Game
     private Texture2D _ratSheet;
     private Texture2D _playerSheet;
     private Texture2D _playerLiftingSheet;
-    private Texture2D _worldObjectsSheet;
-    private Texture2D _hudIconsSheet;
     private Texture2D _fontSheet;
-    private IReadOnlyDictionary<WorldObjectType, Texture2D> _directionalHeldSheets;
+    private Texture2D _heartFullSheet;
+    private Texture2D _heartEmptySheet;
+    private IReadOnlyDictionary<WorldObjectType, Texture2D> _worldObjectSprites;
 
     private readonly Random _rng = new();
 
@@ -79,15 +79,21 @@ public class Game1 : Game
         _ratSheet     = Content.Load<Texture2D>("grey_rat_sprites");
         _playerSheet  = Content.Load<Texture2D>("human_sprites");
         _playerLiftingSheet = Content.Load<Texture2D>("human_sprites_lifting");
-        _worldObjectsSheet = Content.Load<Texture2D>("world_objects");
-        _hudIconsSheet     = Content.Load<Texture2D>("hud_icons");
         _fontSheet         = Content.Load<Texture2D>("font_3x5");
-        _directionalHeldSheets = new Dictionary<WorldObjectType, Texture2D>
+        _heartFullSheet    = Content.Load<Texture2D>("hud/heart_full");
+        _heartEmptySheet   = Content.Load<Texture2D>("hud/heart_empty");
+
+        _worldObjectSprites = new Dictionary<WorldObjectType, Texture2D>
         {
-            [WorldObjectType.Stick]    = Content.Load<Texture2D>("held_stick"),
-            [WorldObjectType.CrudeAxe] = Content.Load<Texture2D>("held_axe"),
+            [WorldObjectType.Stick]      = Content.Load<Texture2D>("objects/stick"),
+            [WorldObjectType.Flint]      = Content.Load<Texture2D>("objects/flint"),
+            [WorldObjectType.CrudeAxe]   = Content.Load<Texture2D>("objects/crude_axe"),
+            [WorldObjectType.Tree]       = Content.Load<Texture2D>("objects/tree"),
+            [WorldObjectType.Log]        = Content.Load<Texture2D>("objects/log"),
+            [WorldObjectType.BoardStack] = Content.Load<Texture2D>("objects/board_stack"),
+            [WorldObjectType.Table]      = Content.Load<Texture2D>("objects/table"),
         };
-        _hud          = new Hud(GraphicsDevice, _hudIconsSheet, _fontSheet);
+        _hud = new Hud(GraphicsDevice, _heartFullSheet, _heartEmptySheet, _fontSheet);
 
         _scenes[Scene.Dungeon]   = LoadScene(Scene.Dungeon);
         _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
@@ -190,7 +196,7 @@ public class Game1 : Game
             transformMatrix: _camera.GetTransform(Scale));
 
         scene.Map.Draw(_spriteBatch, scene.TileSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
-        scene.Objects.DrawGroundClutter(_spriteBatch, _worldObjectsSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _worldObjectSprites, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
 
         DrawYSorted(scene);
 
@@ -221,9 +227,9 @@ public class Game1 : Game
 
         foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, WindowW / (int)Scale, WindowH / (int)Scale))
         {
+            if (!_worldObjectSprites.TryGetValue(obj.Type, out var texture)) continue;
             var destRect = new Rectangle((int)pos.X, (int)pos.Y, TileMap.TileSize, TileMap.TileSize);
-            var srcRect = WorldObjectMap.SourceRectFor(obj.Type);
-            drawables.Add((pos.Y + TileMap.TileSize, () => _spriteBatch.Draw(_worldObjectsSheet, destRect, srcRect, Color.White)));
+            drawables.Add((pos.Y + TileMap.TileSize, () => _spriteBatch.Draw(texture, destRect, ItemSpriteLayout.Ground, Color.White)));
         }
 
         foreach (var enemy in scene.Enemies)
@@ -232,7 +238,7 @@ public class Game1 : Game
             drawables.Add((enemy.Position.Y + TileMap.TileSize, () => enemy.Draw(_spriteBatch)));
         }
 
-        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _worldObjectsSheet, _directionalHeldSheets)));
+        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _worldObjectSprites)));
 
         drawables.Sort((a, b) => a.SortY.CompareTo(b.SortY));
         foreach (var (_, draw) in drawables) draw();

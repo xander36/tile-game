@@ -27,6 +27,14 @@ public class Player : Creature
         WorldObjectType.Log, WorldObjectType.BoardStack,
     };
 
+    // These items' Content/objects/*.png file packs held poses below the ground icon (see
+    // World/ItemSpriteLayout.cs); everything else only has a ground icon, so it falls back to
+    // the generic hand-held icon rendering instead.
+    private static readonly HashSet<WorldObjectType> DirectionalHeldTypes = new()
+    {
+        WorldObjectType.Stick, WorldObjectType.CrudeAxe,
+    };
+
     private readonly Texture2D _sheet;
     private readonly Texture2D _liftingSheet;
     private Direction _facing = Direction.South;
@@ -217,7 +225,7 @@ public class Player : Creature
         return ((int)facedCenter.X / TileMap.TileSize, (int)facedCenter.Y / TileMap.TileSize);
     }
 
-    // Small items (no dedicated directional sheet, e.g. Flint) ride beside the player toward
+    // Small items (no dedicated directional sprite, e.g. Flint) ride beside the player toward
     // whatever they're facing, sword-overlay style, at a reduced icon size.
     private Rectangle HandHeldIconDestRect()
     {
@@ -236,18 +244,10 @@ public class Player : Creature
             TileMap.TileSize, TileMap.TileSize);
     }
 
-    // Same cell layout ARCRPG's Direction_Action_Effect uses (effects.py) for sword/axe overlays:
-    // South/North get their own tall (16x32) cell, East/West share one wide (32x16) cell with
-    // West drawn flipped. Offsets keep the sprite anchored to the player regardless of which
-    // side its "extra" reach grows toward.
-    private static readonly Dictionary<Direction, Rectangle> DirectionalCellRects = new()
-    {
-        [Direction.South] = new Rectangle(32, 0, 16, 32),
-        [Direction.North] = new Rectangle(48, 0, 16, 32),
-        [Direction.East]  = new Rectangle(0, 16, 32, 16),
-        [Direction.West]  = new Rectangle(0, 16, 32, 16),
-    };
-
+    // Position offsets per facing, same convention ARCRPG's Direction_Action_Effect uses
+    // (effects.py): South/East need none, North/West are offset back by a tile so their pose's
+    // "extra" reach (a 16x32 or 32x16 image, taller/wider than one tile) still anchors to the
+    // player instead of drifting off to the side the sprite grows toward.
     private static readonly Dictionary<Direction, Vector2> DirectionalOffsets = new()
     {
         [Direction.South] = Vector2.Zero,
@@ -256,13 +256,20 @@ public class Player : Creature
         [Direction.West]  = new Vector2(-TileMap.TileSize, 0),
     };
 
-    private void DrawDirectionalHeldItem(SpriteBatch sb, Texture2D sheet)
+    private void DrawDirectionalHeldItem(SpriteBatch sb, Texture2D texture)
     {
-        var flip = _facing == Direction.West ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-        sb.Draw(sheet, Position + DirectionalOffsets[_facing], DirectionalCellRects[_facing], Color.White, 0f, Vector2.Zero, 1f, flip, 0f);
+        var (rect, flip) = _facing switch
+        {
+            Direction.South => (ItemSpriteLayout.South, SpriteEffects.None),
+            Direction.North => (ItemSpriteLayout.North, SpriteEffects.None),
+            Direction.East  => (ItemSpriteLayout.East, SpriteEffects.None),
+            Direction.West  => (ItemSpriteLayout.East, SpriteEffects.FlipHorizontally),
+            _ => (ItemSpriteLayout.South, SpriteEffects.None),
+        };
+        sb.Draw(texture, Position + DirectionalOffsets[_facing], rect, Color.White, 0f, Vector2.Zero, 1f, flip, 0f);
     }
 
-    public void Draw(SpriteBatch sb, Texture2D itemsSheet = null, IReadOnlyDictionary<WorldObjectType, Texture2D> directionalSheets = null)
+    public void Draw(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> worldObjectSprites = null)
     {
         var (row, flip) = _facing switch
         {
@@ -281,20 +288,13 @@ public class Player : Creature
         var src = new Rectangle(_animFrame * TileMap.TileSize, row * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize);
         sb.Draw(bodySheet, Position, src, DrawColor, 0f, Vector2.Zero, 1f, flip, 0f);
 
-        if (!Held.HasValue) return;
+        if (!Held.HasValue || worldObjectSprites == null || !worldObjectSprites.TryGetValue(Held.Value, out var itemTexture)) return;
 
         if (lifting)
-        {
-            if (itemsSheet != null)
-                sb.Draw(itemsSheet, OverheadItemDestRect(), WorldObjectMap.SourceRectFor(Held.Value), Color.White);
-        }
-        else if (directionalSheets != null && directionalSheets.TryGetValue(Held.Value, out var dirSheet))
-        {
-            DrawDirectionalHeldItem(sb, dirSheet);
-        }
-        else if (itemsSheet != null)
-        {
-            sb.Draw(itemsSheet, HandHeldIconDestRect(), WorldObjectMap.SourceRectFor(Held.Value), Color.White);
-        }
+            sb.Draw(itemTexture, OverheadItemDestRect(), ItemSpriteLayout.Ground, Color.White);
+        else if (DirectionalHeldTypes.Contains(Held.Value))
+            DrawDirectionalHeldItem(sb, itemTexture);
+        else
+            sb.Draw(itemTexture, HandHeldIconDestRect(), ItemSpriteLayout.Ground, Color.White);
     }
 }

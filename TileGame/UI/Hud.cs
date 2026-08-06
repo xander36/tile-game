@@ -7,29 +7,24 @@ namespace TileGame.UI;
 
 public class Hud
 {
-    private const int HeartSize  = 14;
-    private const int HeartGap   = 4;
-    private const int Margin     = 10;
-    private const int IconCell   = 16;
-    private const int TextScale  = 2;
-
-    // Cells in hud_icons.png, left to right — edit that file directly to change the art.
-    private const int HeartFullIcon  = 0;
-    private const int HeartEmptyIcon = 1;
+    private const int HeartSize = 14;
+    private const int HeartGap  = 4;
+    private const int Margin    = 10;
+    private const int TextScale = 2;
 
     private readonly Texture2D _pixel;
-    private readonly Texture2D _icons;
+    private readonly Texture2D _heartFull;
+    private readonly Texture2D _heartEmpty;
     private readonly PixelFont _font;
 
-    public Hud(GraphicsDevice gd, Texture2D icons, Texture2D font)
+    public Hud(GraphicsDevice gd, Texture2D heartFull, Texture2D heartEmpty, Texture2D font)
     {
         _pixel = new Texture2D(gd, 1, 1);
         _pixel.SetData(new[] { Color.White });
-        _icons = icons;
+        _heartFull = heartFull;
+        _heartEmpty = heartEmpty;
         _font = new PixelFont(font);
     }
-
-    private static Rectangle IconRect(int index) => new(index * IconCell, 0, IconCell, IconCell);
 
     public void Draw(SpriteBatch sb, Player player, int screenW, int screenH, WorldObjectMap objects = null)
     {
@@ -40,7 +35,7 @@ public class Hud
                 Margin,
                 HeartSize, HeartSize);
 
-            sb.Draw(_icons, rect, IconRect(i < player.Health ? HeartFullIcon : HeartEmptyIcon), Color.White);
+            sb.Draw(i < player.Health ? _heartFull : _heartEmpty, rect, Color.White);
         }
 
         var label = player.PreviewInteraction(objects);

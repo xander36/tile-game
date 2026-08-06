@@ -19,10 +19,23 @@ public class WorldObjectMap
         WorldObjectType.Tree, WorldObjectType.Table,
     };
 
-    // Cells run left-to-right in world_objects.png in enum declaration order, one 16x16 icon
-    // per type — edit that file directly to change the art; no code change needed.
-    public static Rectangle SourceRectFor(WorldObjectType type) =>
-        new((int)type * TileMap.TileSize, 0, TileMap.TileSize, TileMap.TileSize);
+    // Small raw materials render below full tile size, jittered to a stable pseudo-random spot
+    // within their tile so a field of sticks/flint doesn't look like a rigid grid — the tile
+    // itself is still the entire hitbox/interaction target regardless of where the art sits.
+    private static readonly HashSet<WorldObjectType> ScatteredTypes = new()
+    {
+        WorldObjectType.Stick, WorldObjectType.Flint,
+    };
+    private const int ScatteredSpriteSize = 10;
+
+    // Deterministic per-tile jitter (same seed every frame) so the offset is stable, not jittery.
+    private static Point ScatterOffset(int tileX, int tileY)
+    {
+        int seed = tileX * 73856093 ^ tileY * 19349663;
+        var rng = new Random(seed);
+        int max = TileMap.TileSize - ScatteredSpriteSize;
+        return new Point(rng.Next(0, max + 1), rng.Next(0, max + 1));
+    }
 
     public static bool CanPickUpBareHanded(WorldObjectType type) => !BareHandFixed.Contains(type);
 
@@ -53,14 +66,29 @@ public class WorldObjectMap
     }
 
     // Flat ground clutter (sticks, flint, a dropped axe) always renders beneath entities --
-    // nothing tall enough to need occlusion sorting against the player/enemies.
-    public void DrawGroundClutter(SpriteBatch sb, Texture2D sheet, Vector2 cameraPos, int viewPixelW, int viewPixelH)
+    // nothing tall enough to need occlusion sorting against the player/enemies. Each type is
+    // its own standalone texture (see Content/objects/) rather than a shared sheet + source rect.
+    public void DrawGroundClutter(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, Vector2 cameraPos, int viewPixelW, int viewPixelH)
     {
         foreach (var (x, y, obj) in VisibleObjects(cameraPos, viewPixelW, viewPixelH))
         {
             if (BlockingTypes.Contains(obj.Type)) continue;
-            var rect = new Rectangle(x * TileMap.TileSize, y * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize);
-            sb.Draw(sheet, rect, SourceRectFor(obj.Type), Color.White);
+            if (!sprites.TryGetValue(obj.Type, out var texture)) continue;
+
+            Rectangle rect;
+            if (ScatteredTypes.Contains(obj.Type))
+            {
+                var offset = ScatterOffset(x, y);
+                rect = new Rectangle(
+                    x * TileMap.TileSize + offset.X, y * TileMap.TileSize + offset.Y,
+                    ScatteredSpriteSize, ScatteredSpriteSize);
+            }
+            else
+            {
+                rect = new Rectangle(x * TileMap.TileSize, y * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize);
+            }
+
+            sb.Draw(texture, rect, ItemSpriteLayout.Ground, Color.White);
         }
     }
 
