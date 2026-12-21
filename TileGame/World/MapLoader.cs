@@ -21,16 +21,30 @@ public static class MapLoader
 
     // Same char meanings as DungeonDefs (f=walkable ground, d/D=solid border), pointing at
     // overworld_tiles.png's grass/brick cells instead — map .txt files don't need to change.
+    // g/h/i are grass variants built by patching together 8x8 sub-tile pieces at different
+    // 2x2 arrangements (see the extraction script that built overworld_tiles.png), so a grass
+    // field reads as textured rather than one 16x16 tile obviously stamped over and over.
     public static readonly IReadOnlyDictionary<char, TileDefinition> OverworldDefs =
         new Dictionary<char, TileDefinition>
         {
             ['f'] = new(new Rectangle( 0,  0, 16, 16), IsSolid: false),
+            ['g'] = new(new Rectangle(32,  0, 16, 16), IsSolid: false),
+            ['h'] = new(new Rectangle(48,  0, 16, 16), IsSolid: false),
+            ['i'] = new(new Rectangle(64,  0, 16, 16), IsSolid: false),
+            // Same two 8x8 pieces (bright "top" + dark "front"), just recombined: d is all-top
+            // (short/flat), D is half-top-half-front (medium, the original brick tile), e is
+            // all-front (tall, no visible cap) -- stack these to make a wall read as any height.
             ['d'] = new(new Rectangle( 0, 16, 16, 16), IsSolid: true),
             ['D'] = new(new Rectangle(16, 16, 16, 16), IsSolid: true),
+            ['e'] = new(new Rectangle(80, 16, 16, 16), IsSolid: true),
+            // Walkable floor tile, NOT a wall: dark brick on top, grass below. Place on the
+            // floor row directly in front of a wall so the wall's base/shadow reads as bleeding
+            // onto the tile the player stands on, instead of the wall just stopping flat.
+            ['j'] = new(new Rectangle(96,  0, 16, 16), IsSolid: false),
         };
 
     private static readonly HashSet<char> EnemyChars = new() { 'o', '0', 'r', 'R' };
-    private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F' };
+    private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F', 'B' };
 
     public static (TileMap Map, Vector2 PlayerSpawn, IReadOnlyList<EnemySpawn> Enemies, IReadOnlyList<ObjectSpawn> Objects) Load(
         string directory, IReadOnlyDictionary<char, TileDefinition> defs)
