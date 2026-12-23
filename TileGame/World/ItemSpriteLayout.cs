@@ -12,6 +12,16 @@ namespace TileGame.World;
 public static class ItemSpriteLayout
 {
     public static readonly Rectangle SingleCellGround   = new(0, 0, 8, 8);
+    // Laid things (rail, belts) keep their loose-stack icon in an extra 8px row under the frames.
+    public static readonly Rectangle LaidIcon           = new(0, 64, 8, 8);
+
+    // The 8x8 icon a small thing shows lying loose, in a holder, or in the hand.
+    public static Rectangle IconFor(WorldObjectType t) => GameData.Info(t) switch
+    {
+        { Lays: true } => LaidIcon,
+        { Footprint: "pair" } => new(0, 4, 8, 8),
+        _ => SingleCellGround,
+    };
     public static readonly Rectangle VerticalPairGround = new(0, 0, 8, 16);
 
     public static readonly Rectangle South = new(0, 20, 16, 32);

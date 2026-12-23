@@ -4,30 +4,14 @@ using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
+using TileGame.Entities;
+
 namespace TileGame.World;
 
 public class WorldObjectMap
 {
-    private static readonly HashSet<WorldObjectType> BlockingTypes = new()
-    {
-        WorldObjectType.Tree, WorldObjectType.Stump, WorldObjectType.Log, WorldObjectType.BoardStack,
-        WorldObjectType.Table, WorldObjectType.Boulder,
-    };
-
-    // Natural growth and built stations stay put — only their own verbs (chop, deposit, ...)
-    // affect them. Everything else (raw materials, chopped yields) is fair game bare-handed.
-    private static readonly HashSet<WorldObjectType> BareHandFixed = new()
-    {
-        WorldObjectType.Tree, WorldObjectType.Stump, WorldObjectType.Table,
-    };
-
-    // A dropped axe stands upright, claiming a full-height half of its tile rather than a
-    // single quadrant like Stick/Flint. Everything not listed here or in BlockingTypes
-    // defaults to SingleCell.
-    private static readonly HashSet<WorldObjectType> VerticalPairTypes = new()
-    {
-        WorldObjectType.CrudeAxe,
-    };
+    // Blocking, footprint and pickup rules all come from Content/data/game.json (GameData).
+    private static bool Blocks(WorldObjectType t) => GameData.Info(t).Blocking;
 
     private const SubCell LeftColumn  = SubCell.TopLeft | SubCell.BottomLeft;
     private const SubCell RightColumn = SubCell.TopRight | SubCell.BottomRight;
@@ -36,12 +20,54 @@ public class WorldObjectMap
     private static readonly SubCell[] AllSingleCells =
         { SubCell.TopLeft, SubCell.TopRight, SubCell.BottomLeft, SubCell.BottomRight };
 
-    private static FootprintShape FootprintFor(WorldObjectType type) =>
-        BlockingTypes.Contains(type) ? FootprintShape.FullTile :
-        VerticalPairTypes.Contains(type) ? FootprintShape.VerticalPair :
-        FootprintShape.SingleCell;
+    private static FootprintShape FootprintFor(WorldObjectType type) => GameData.Info(type).Footprint switch
+    {
+        "full" => FootprintShape.FullTile,
+        "pair" => FootprintShape.VerticalPair,
+        _ => FootprintShape.SingleCell,
+    };
 
-    public static bool CanPickUpBareHanded(WorldObjectType type) => !BareHandFixed.Contains(type);
+    public static bool CanPickUpBareHanded(WorldObjectType type) => GameData.Info(type).Pickup == "bare";
+
+    // The floor layer: at most one ground cover per cell (tall grass, farm plots, rail, belts).
+    // Items sit on top of it; it never blocks.
+    private readonly Dictionary<(int X, int Y), WorldObject> _floor = new();
+
+    public WorldObject Floor(int x, int y) => _floor.TryGetValue((x, y), out var f) ? f : null;
+    public void SetFloor(int x, int y, WorldObject f) { if (f == null) _floor.Remove((x, y)); else _floor[(x, y)] = f; }
+    public IEnumerable<(int X, int Y, WorldObject Obj)> AllFloor() { foreach (var ((x, y), f) in _floor) yield return (x, y, f); }
+    public IEnumerable<(int X, int Y, WorldObject Obj)> AllObjects()
+    {
+        foreach (var ((x, y), list) in _objects) foreach (var o in list) yield return (x, y, o);
+    }
+
+    // Puts a thing where it belongs: floor types on the floor layer, everything else as an item.
+    public bool Place(int x, int y, WorldObject obj)
+    {
+        if (obj.Info.IsFloor)
+        {
+            if (Floor(x, y) != null) return false;
+            SetFloor(x, y, obj);
+            return true;
+        }
+        return TryPlace(x, y, obj);
+    }
+
+    // Natural regrowth (stumps, stubble, crops): each object with a regrow time turns into its next
+    // form when the timer runs out. Watered crops grow twice as fast.
+    public void Tick(float dt)
+    {
+        foreach (var (x, y, o) in AllObjects().Concat(AllFloor()).ToList())
+        {
+            var info = o.Info;
+            if (info.RegrowTo is not { } next) continue;
+            o.Timer += dt * (o.Watered ? 2f : 1f);
+            if (o.Timer < info.RegrowAfter) continue;
+            o.Type = next;
+            o.Timer = 0f;
+            o.Watered = false;
+        }
+    }
 
     private readonly Dictionary<(int X, int Y), List<WorldObject>> _objects = new();
     private static readonly IReadOnlyList<WorldObject> EmptyList = Array.Empty<WorldObject>();
@@ -76,7 +102,7 @@ public class WorldObjectMap
     }
 
     public bool IsSolid(int x, int y) =>
-        _objects.TryGetValue((x, y), out var list) && list.Any(o => BlockingTypes.Contains(o.Type));
+        _objects.TryGetValue((x, y), out var list) && list.Any(o => Blocks(o.Type));
 
     private SubCell OccupiedMask(int x, int y) =>
         _objects.TryGetValue((x, y), out var list)
@@ -141,16 +167,71 @@ public class WorldObjectMap
     // Flat ground clutter (sticks, flint, a dropped axe) always renders beneath entities --
     // nothing tall enough to need occlusion sorting against the player/enemies. Each type is
     // its own standalone texture (see Content/objects/) rather than a shared sheet + source rect.
+    // Floor covers draw first, flat on the ground. A sheet wider than a cell holds frames: four
+    // facings (N, E, S, W) for laid things like rail and belts, each facing possibly animated in
+    // rows (belts scroll), or growth frames for anything else.
+    public void DrawFloor(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, Vector2 cameraPos, int viewPixelW, int viewPixelH, float time)
+    {
+        int startX = Math.Max(0, (int)(cameraPos.X / TileMap.TileSize) - 1);
+        int startY = Math.Max(0, (int)(cameraPos.Y / TileMap.TileSize) - 1);
+        int endX = startX + viewPixelW / TileMap.TileSize + 3, endY = startY + viewPixelH / TileMap.TileSize + 3;
+        foreach (var ((x, y), f) in _floor)
+        {
+            if (x < startX || x >= endX || y < startY || y >= endY) continue;
+            if (!sprites.TryGetValue(f.Type, out var tex)) continue;
+            int col = 0, row = 0;
+            if (f.Type == WorldObjectType.Rail)
+            {
+                int mask = Automation.RailMask(this, x, y);
+                if (mask == 0) mask = f.Dir is Direction.North or Direction.South ? 5 : 10;
+                col = mask % 4; row = mask / 4;
+            }
+            else if (tex.Width >= TileMap.TileSize * 4)
+            {
+                col = f.Dir switch { Direction.North => 0, Direction.East => 1, Direction.South => 2, _ => 3 };
+                int rows = tex.Height / TileMap.TileSize;
+                if (rows > 1 && f.Info.Moves > 0) row = (int)(time * 8) % rows;
+            }
+            sb.Draw(tex, new Rectangle(x * TileMap.TileSize, y * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize),
+                new Rectangle(col * TileMap.TileSize, row * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize), Color.White);
+        }
+    }
+
     public void DrawGroundClutter(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, Vector2 cameraPos, int viewPixelW, int viewPixelH)
     {
         foreach (var (x, y, obj) in VisibleObjects(cameraPos, viewPixelW, viewPixelH))
         {
-            if (BlockingTypes.Contains(obj.Type)) continue;
+            if (Blocks(obj.Type)) continue;
             if (!sprites.TryGetValue(obj.Type, out var texture)) continue;
 
+            if (FootprintFor(obj.Type) == FootprintShape.FullTile)      // a non-blocking full-cell thing (minecart)
+            {
+                var at = new Vector2(x * TileMap.TileSize, y * TileMap.TileSize) + obj.Slide;
+                sb.Draw(texture, new Rectangle((int)at.X + (TileMap.TileSize - texture.Width) / 2,
+                    (int)at.Y + TileMap.TileSize - texture.Height, texture.Width, texture.Height), Color.White);
+                DrawContents(sb, sprites, obj, at);
+                continue;
+            }
             bool isPair = FootprintFor(obj.Type) == FootprintShape.VerticalPair;
-            var source = isPair ? ItemSpriteLayout.VerticalPairGround : ItemSpriteLayout.SingleCellGround;
-            sb.Draw(texture, ClutterRect(x, y, obj), source, Color.White);
+            var source = isPair ? ItemSpriteLayout.VerticalPairGround : ItemSpriteLayout.IconFor(obj.Type);
+            var r = ClutterRect(x, y, obj);
+            r.Offset((int)obj.Slide.X, (int)obj.Slide.Y);
+            sb.Draw(texture, r, source, Color.White);
+        }
+    }
+
+    // What a holder carries, drawn as its items' ground icons on top of it (a cart's load, a
+    // minecart's cargo, a station's deposits), so the world shows where everything is.
+    public static void DrawContents(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, WorldObject obj, Vector2 cell)
+    {
+        int i = 0;
+        foreach (var st in obj.Contents)
+        {
+            if (!sprites.TryGetValue(st.Type, out var tex)) continue;
+            var src = GameData.Info(st.Type).Footprint == "full" ? tex.Bounds : ItemSpriteLayout.IconFor(st.Type);
+            var dest = new Rectangle((int)cell.X + (i % 2) * 8, (int)cell.Y + (i / 2) * 5 - 2, 8, 8);
+            sb.Draw(tex, dest, src, Color.White);
+            if (++i >= 4) break;
         }
     }
 
@@ -161,7 +242,7 @@ public class WorldObjectMap
     {
         foreach (var (x, y, obj) in VisibleObjects(cameraPos, viewPixelW, viewPixelH))
         {
-            if (!BlockingTypes.Contains(obj.Type)) continue;
+            if (!Blocks(obj.Type)) continue;
             yield return (new Vector2(x * TileMap.TileSize, y * TileMap.TileSize), obj);
         }
     }

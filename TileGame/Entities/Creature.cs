@@ -31,6 +31,8 @@ public abstract class Creature : Entity
         Health = maxHealth;
     }
 
+    protected void HealBy(int amount) => Health = Math.Min(MaxHealth, Health + amount);
+
     protected void Respawn(Vector2 position)
     {
         SnapPosition(position);

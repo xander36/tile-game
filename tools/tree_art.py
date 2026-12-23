@@ -7,8 +7,9 @@
 A tree is 16x32: one cell wide, two tall. The bottom cell holds the trunk and is the one that
 blocks; the canopy overhangs the cell above, and the game's Y-sort draws it over anything behind.
 
-Handheld-era conventions used here (conventions, not copied art): the canopy is a cluster of
-round leaf clumps, each lit from the top left; a clump in front throws a dark crescent onto the
+Handheld-era conventions used here (conventions, not copied art), tuned toward survival-game
+woods: muted greens, ragged uneven crowns with shadowy pockets and limbs showing low down,
+furrowed bark and root nubs. The canopy is a cluster of leaf masses, each lit from the top left; a clump in front throws a dark crescent onto the
 clump behind it, which gives the tiers; a dark coloured outline (never black) that lightens on
 the lit side; a hue-shifted ramp (shadows cooler, highlights warmer); a soft cast shadow.
 """
@@ -29,16 +30,22 @@ def hexc(s):
     return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
 
 
-# dark .. light. The outline sits below the darkest fill.
-BROADLEAF = dict(outline=hexc('1d4031'), ramp=[hexc('285e3c'), hexc('357a43'), hexc('4c9a48'),
-                                               hexc('72b84f'), hexc('a6d866')])
-BROADLEAF_YOUNG = dict(outline=hexc('24452a'), ramp=[hexc('336a34'), hexc('47893a'), hexc('64a843'),
-                                                     hexc('8ec653'), hexc('bfe27a')])
-PINE = dict(outline=hexc('173733'), ramp=[hexc('1f5045'), hexc('29684f'), hexc('378556'),
-                                          hexc('52a262'), hexc('86c475')])
-BARK = dict(outline=hexc('35221a'), ramp=[hexc('553623'), hexc('74492b'), hexc('946238'),
-                                          hexc('b38250')])
-CUT = [hexc('a07040'), hexc('c79a5c'), hexc('e2bf7f'), hexc('f2dca0')]   # stump face, dark .. light
+# dark .. light. The outline sits below the darkest fill. Muted, slightly grey forest greens:
+# survival-game woods, not a storybook.
+BROADLEAF = dict(outline=hexc('172619'), ramp=[hexc('223a26'), hexc('2f4c2d'), hexc('406236'),
+                                               hexc('567a40'), hexc('738f4f')])
+BROADLEAF_YOUNG = dict(outline=hexc('1d2b1c'), ramp=[hexc('2b4429'), hexc('3a5830'), hexc('4e6e38'),
+                                                     hexc('668643'), hexc('849c55')])
+PINE = dict(outline=hexc('111e1b'), ramp=[hexc('182d27'), hexc('203c33'), hexc('2b4d3e'),
+                                          hexc('3b6049'), hexc('527555')])
+BARK = dict(outline=hexc('281b16'), ramp=[hexc('3f2e24'), hexc('55402f'), hexc('6d533d'),
+                                          hexc('86694d')])
+CUT = [hexc('7a5a3c'), hexc('9a7a54'), hexc('b49770'), hexc('c8ad86')]   # fresh-cut face, dark .. light
+# Sawn and worked wood (boards, the table, tool handles): between the bark and the cut face, so
+# every wooden thing in the game reads as the same timber. Other art scripts import these.
+WOOD = dict(outline=hexc('2e2018'), ramp=[hexc('4a3626'), hexc('634a34'), hexc('7c6044'),
+                                          hexc('957a58'), hexc('ab9270')])
+LASHING = (hexc('b49770'), hexc('7c6044'))
 SHADOW = (18, 52, 30, 92)
 
 
@@ -91,11 +98,16 @@ def trunk(cv, x0, x1, y0, y1, flare=True):
             if x in (a, b):
                 c = BARK['outline'] if x == b or y == y1 else pal[0]
             cv.put(x, y, c)
-    for y in range(y0 + 1, y1, 3):                         # bark marks
-        cv.put(x0 + 1 + (y % 2), y, pal[0])
+    for y in range(y0, y1):                                # vertical furrows, broken here and there
+        for fx in range(x0 + 2, x1 - 1, 2):
+            if noise(fx, y // 2, 13) > 0.3:
+                cv.put(fx, y, pal[0])
+    if flare:                                              # root nubs spreading into the ground
+        cv.put(x0 - 2, y1, BARK['outline'])
+        cv.put(x1 + 2, y1, BARK['outline'])
 
 
-def canopy(cv, clumps, pal, seed, serrate=False, top_tip=None):
+def canopy(cv, clumps, pal, seed, serrate=False, top_tip=None, ragged=0.0):
     """clumps: back-to-front list of (cx, cy, rx, ry). Each pixel belongs to the frontmost clump
     that covers it. A clump is shaded like a small sphere lit from the top left, in clean bands;
     where a clump in front meets one behind, the one behind gets a dark contact line (above the
@@ -108,8 +120,23 @@ def canopy(cv, clumps, pal, seed, serrate=False, top_tip=None):
                 d = dx * dx + dy * dy
                 if serrate and dy > 0.3 and (x + k) % 2 == 0:
                     d += 0.25                                   # needle tips on the lower edge
+                if ragged:
+                    d += ragged * (noise(x, y, seed + 17) - 0.5)   # a torn, leafy edge, not a ball
                 if d <= 1:
                     owner[(x, y)] = k
+    if ragged:                                              # the torn edge stays an edge: fill any hole
+        outside, stack = set(), [(x, y) for x in range(-1, cv.w + 1) for y in (-1, cv.h)]
+        while stack:
+            q = stack.pop()
+            if q in outside or q in owner or not (-1 <= q[0] <= cv.w and -1 <= q[1] <= cv.h):
+                continue
+            outside.add(q)
+            stack += [(q[0] + 1, q[1]), (q[0] - 1, q[1]), (q[0], q[1] + 1), (q[0], q[1] - 1)]
+        for y in range(cv.h):
+            for x in range(cv.w):
+                if (x, y) not in owner and (x, y) not in outside:
+                    near = [owner[n] for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)) if n in owner]
+                    owner[(x, y)] = max(near) if near else 0
     for (x, y) in top_tip or ():
         owner[(x, y)] = len(clumps) - 1 if serrate else 0
     ys = [y for (_, y) in owner]
@@ -128,6 +155,8 @@ def canopy(cv, clumps, pal, seed, serrate=False, top_tip=None):
         idx = shade_index(v, n)
         if front(x, y + 1, k):                              # contact line just above a front clump
             idx = 0
+        elif ragged and lit < 0.1 and noise(x, y, seed + 29) > 0.82:
+            idx = 0                                         # a shadowy pocket between leaf masses
         elif front(x, y - 1, k) or front(x - 1, y - 1, k):  # cast shadow just below one
             idx = 0
         cv.put(x, y, ramp[idx])
@@ -144,6 +173,16 @@ def canopy(cv, clumps, pal, seed, serrate=False, top_tip=None):
     return owner
 
 
+def branches(cv, forks):
+    """Dark limbs showing through gaps low in the canopy: each fork is a list of points."""
+    for pts in forks:
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = max(abs(x1 - x0), abs(y1 - y0), 1)
+            for i in range(n + 1):
+                x, y = round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n)
+                cv.put(x, y, BARK['ramp'][0])
+
+
 def jitter(clumps, rnd, amount=0.5):
     return [(cx + rnd.uniform(-amount, amount), cy + rnd.uniform(-amount, amount) * 0.6,
              rx + rnd.uniform(-0.3, 0.3), ry + rnd.uniform(-0.3, 0.3)) for (cx, cy, rx, ry) in clumps]
@@ -153,13 +192,16 @@ def broadleaf(seed, pal=BROADLEAF):
     rnd = random.Random(seed)
     cv = Canvas()
     ground_shadow(cv, 9.2, 29.6, 7.6, 2.4)
-    trunk(cv, 6, 9, 21, 30)
-    clumps = [                      # back to front: crown top, two shoulders, two lower front lobes
-        (8.0, 6.2, 5.0, 4.8),
-        (4.3, 11.8, 4.3, 4.4), (11.7, 11.4, 4.3, 4.4),
-        (5.4, 18.0, 4.6, 3.9), (10.9, 18.2, 4.4, 3.8),
+    trunk(cv, 5, 10, 20, 30)          # as wide as the log it becomes
+    clumps = [                      # back to front: a broad, uneven crown, heavier on one side
+        (8.6, 4.4, 4.6, 3.6), (4.2, 7.6, 3.8, 3.6),
+        (12.4, 8.0, 3.6, 3.8), (7.8, 10.4, 4.8, 4.0),
+        (2.8, 13.0, 2.9, 3.6), (13.4, 13.6, 2.7, 3.4),
+        (5.2, 17.0, 4.2, 3.2), (11.0, 17.4, 3.8, 3.0),
     ]
-    canopy(cv, jitter(clumps, rnd), pal, seed)
+    canopy(cv, jitter(clumps, rnd, 0.6), pal, seed, ragged=0.5)
+    # limbs showing where the lower canopy thins out
+    branches(cv, [[(7, 21), (5, 19)], [(9, 21), (11, 20)]])
     return cv
 
 
@@ -167,18 +209,19 @@ def pine(seed, short=False):
     rnd = random.Random(seed)
     cv = Canvas()
     ground_shadow(cv, 9.0, 29.7, 6.6, 2.2)
-    trunk(cv, 7, 9, 22, 30)
-    tiers = [                       # bottom to top: each tier above sits in front, shading the one below
-        (8.0, 21.2, 7.6, 3.2),
-        (8.0, 16.8, 6.4, 3.2),
-        (8.0, 12.6, 5.0, 3.0),
-        (8.0, 8.6, 3.7, 2.8),
-        (8.0, 4.8, 2.4, 2.6),
+    trunk(cv, 6, 10, 22, 30)
+    tiers = [                       # bottom to top: uneven, drooping tiers, each a little off-centre
+        (8.4, 21.6, 7.4, 3.0),
+        (7.4, 17.6, 6.6, 3.0),
+        (8.6, 13.8, 5.4, 2.9),
+        (7.6, 10.2, 4.4, 2.7),
+        (8.4, 6.8, 3.2, 2.5),
+        (8.0, 3.8, 2.0, 2.2),
     ]
     if short:                       # a younger pine: one tier fewer, sitting lower
         tiers = [(cx, cy + 4.2, rx * 0.92, ry) for cx, cy, rx, ry in tiers[1:]]
-    tiers = [(cx + rnd.uniform(-0.3, 0.3), cy, rx + rnd.uniform(-0.2, 0.2), ry) for cx, cy, rx, ry in tiers]
-    canopy(cv, tiers, PINE, seed, serrate=True, top_tip=[(7, y) for y in range(round(tiers[-1][1] - tiers[-1][3]) - 2, round(tiers[-1][1]))])
+    tiers = [(cx + rnd.uniform(-0.5, 0.5), cy, rx + rnd.uniform(-0.4, 0.4), ry) for cx, cy, rx, ry in tiers]
+    canopy(cv, tiers, PINE, seed, serrate=True, ragged=0.45, top_tip=[(7, y) for y in range(round(tiers[-1][1] - tiers[-1][3]) - 2, round(tiers[-1][1]))])
     return cv
 
 
@@ -218,7 +261,7 @@ def build():
 
 
 def preview(images, path):
-    grass = [hexc('4fb85a'), hexc('66d26c')]
+    grass = [hexc('557542'), hexc('65874b')]     # the blend grass (tools/quarter_art.py)
     cols, rows = 9, 7
     im = Image.new('RGBA', (cols * 16, rows * 16))
     for y in range(im.height):

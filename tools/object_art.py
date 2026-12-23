@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the blend-style objects, items and dungeon tiles for No Pockets. Every pixel is drawn
-here, except the stick and axe carry poses, which keep the original sheets' pixel positions (they
-line up with the player's hands) and only get new colours.
+here. The stick and axe sheets keep the original layout; their dropped icon and carry poses are
+all drawn by the one tool drawer in tools/character_art.py, so dropped and carried match.
 
     python3 tools/object_art.py                  # writes TileGame/Content/objects/blend/*.png
                                                  # and TileGame/Content/terrain/blend/dungeon_tiles.png
@@ -18,16 +18,15 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tree_art import Canvas, ground_shadow, hexc, noise, shade_index, CUT, BARK, LIGHT  # noqa: E402
+from tree_art import Canvas, ground_shadow, hexc, noise, shade_index, CUT, BARK, LIGHT, WOOD, SHADOW  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTENT = os.path.join(ROOT, 'TileGame', 'Content')
 OUT = os.path.join(CONTENT, 'objects', 'blend')
 
-WOOD = dict(outline=hexc('3e2716'), ramp=[hexc('5e3c22'), hexc('80542e'), hexc('a2703c'),
-                                          hexc('c08e52'), hexc('dcb276')])
-ROCK = dict(outline=hexc('363a48'), ramp=[hexc('545869'), hexc('737789'), hexc('9599aa'),
-                                          hexc('b8bcc8'), hexc('dcdfe6')])
+# WOOD comes from tree_art, shared with the trees, stumps and tool handles.
+ROCK = dict(outline=hexc('33353b'), ramp=[hexc('4c4f56'), hexc('676a70'), hexc('80838a'),
+                                          hexc('9a9ca0'), hexc('b0b2b4')])   # matches the stone ground
 FLINT = dict(outline=hexc('232634'), ramp=[hexc('343a52'), hexc('4a5270'), hexc('68729a'),
                                            hexc('9aa4c8')])
 
@@ -67,29 +66,31 @@ def cut_face(cv, cx, cy, rx, ry):
 
 # ------------------------------------------------------------------ world objects (16x16)
 
-def log():
+def log(shadow=True):
     """A log lying left to right, cut end facing the viewer's left, bark lit along its top."""
     cv = Canvas(16, 16)
-    ground_shadow(cv, 9.0, 12.6, 7.4, 1.9)
-    body = {(x, y) for x in range(3, 15) for y in range(6, 13)}
-    body |= {(15, y) for y in range(7, 12)}
+    if shadow:
+        ground_shadow(cv, 9.0, 12.6, 7.4, 1.9)
+    body = {(x, y) for x in range(3, 15) for y in range(5, 13)}   # 8 rows thick: a trunk's width
+    body |= {(15, y) for y in range(6, 12)}
     ramp = BARK['ramp']
     for (x, y) in body:
-        t = (y - 6) / 6                                    # 0 top (lit) .. 1 bottom
+        t = (y - 5) / 7                                    # 0 top (lit) .. 1 bottom
         v = 0.95 - 0.85 * t + 0.08 * (noise(x // 3, y, 5) - 0.5)
         c = ramp[shade_index(v, len(ramp))]
-        if y in (8, 10) and (x + y) % 5 in (0, 1):
+        if y in (7, 9, 11) and (x + y) % 5 in (0, 1):
             c = ramp[0]                                    # bark furrows
         cv.put(x, y, c)
     outline_shape(cv, body, dict(outline=BARK['outline'], ramp=ramp))
-    cut_face(cv, 3.5, 9.5, 2.6, 3.6)
+    cut_face(cv, 3.5, 9.0, 2.8, 4.1)
     return cv
 
 
-def board_stack():
+def board_stack(shadow=True):
     """Three planks stacked, each a lit top face over a darker front face, slightly offset."""
     cv = Canvas(16, 16)
-    ground_shadow(cv, 8.8, 14.0, 7.6, 1.8)
+    if shadow:
+        ground_shadow(cv, 8.8, 14.0, 7.6, 1.8)
     ramp = WOOD['ramp']
     for k, (x0, x1, y0) in enumerate([(1, 13, 10), (2, 14, 7), (1, 13, 4)]):   # bottom to top
         cells = {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y0 + 4)}
@@ -133,10 +134,11 @@ def table():
     return cv
 
 
-def boulder():
+def boulder(shadow=True):
     """A rounded rock built from three lumps (back to front), each lit from the top left."""
     cv = Canvas(16, 16)
-    ground_shadow(cv, 9.2, 13.4, 7.6, 2.0)
+    if shadow:
+        ground_shadow(cv, 9.2, 13.4, 7.6, 2.0)
     lumps = [(8.4, 7.0, 5.6, 4.6), (5.0, 10.0, 4.6, 3.8), (11.0, 10.2, 4.6, 3.6)]
     owner = {}
     for k, (cx, cy, rx, ry) in enumerate(lumps):
@@ -209,6 +211,44 @@ def recolour_sheet(path, ground_rect, shaft, head):
     return cv
 
 
+# The 16x16 body's carry poses: where each view's tool sits on the item sheet, where its grip
+# goes inside that rectangle (the original art's shaft end at the hand), grip-to-tip length, and
+# which side the blade goes so it stays inside the rectangle.
+CARRY_POSES = {
+    'S': ((0, 20, 16, 32), (4, 14), 9, True),       # shaft near the left edge: blade to the right
+    'N': ((0, 56, 16, 32), (10, 15), 8, False),
+    'E': ((0, 92, 32, 16), (14, 10), 9, True),       # shaft low in a short rect: blade upward
+}
+
+
+def carry_poses(sheet, kind):
+    """Repaints the carry poses with the same tool the 16x24 character holds (2px shaft, knapped
+    stone head, lashing), shortened for the smaller body, grip at the original's hand point."""
+    import character_art
+    tx, ty = character_art.TOOL_GRIP
+    for view, ((rx, ry, rw, rh), (gx, gy), reach, flip) in CARRY_POSES.items():
+        cell = character_art.tool_cell(kind, view, reach, flip)
+        pad = Image.new('RGBA', (rw + 64, rh + 64))          # room for the cell to hang off any side
+        pad.alpha_composite(cell, (32 + gx - tx, 32 + gy - ty))
+        sheet.paste((0, 0, 0, 0), (rx, ry, rx + rw, ry + rh))
+        sheet.alpha_composite(pad.crop((32, 32, 32 + rw, 32 + rh)), (rx, ry))
+    # The dropped item (top-left 8x16) is the very same tool, lying shaft-up with its head at the
+    # top, plus a soft shadow on the ground beside it, so carried and dropped read as one object.
+    cell = character_art.tool_cell(kind, 'N', 13)
+    gx, gy = character_art.TOOL_GRIP
+    icon = cell.crop((gx - 3, gy - 15, gx + 5, gy + 1))       # 8x16: blade, shaft, lashing, butt
+    shadow = Image.new('RGBA', icon.size)
+    ip, sp = icon.load(), shadow.load()
+    for y in range(icon.height):
+        for x in range(icon.width):
+            if ip[x, y][3] and x + 1 < icon.width and y + 1 < icon.height and not ip[x + 1, y + 1][3]:
+                sp[x + 1, y + 1] = SHADOW
+    sheet.paste((0, 0, 0, 0), (0, 0, 16, 20))
+    sheet.alpha_composite(shadow, (0, 0))
+    sheet.alpha_composite(icon, (0, 0))
+    return sheet
+
+
 # ------------------------------------------------------------------ dungeon tiles (32x32 sheet)
 
 def dungeon_sheet():
@@ -268,11 +308,14 @@ def build():
     out = {
         'log': log().image(), 'board_stack': board_stack().image(), 'table': table().image(),
         'boulder': boulder().image(), 'flint': flint().image(),
-        'stick': recolour_sheet(os.path.join(CONTENT, 'objects', 'stick.png'), (0, 0, 16, 16),
-                                WOOD, ROCK).image(),
-        'crude_axe': recolour_sheet(os.path.join(CONTENT, 'objects', 'crude_axe.png'), (0, 0, 16, 16),
-                                    WOOD, ROCK).image(),
+        'stick': carry_poses(recolour_sheet(os.path.join(CONTENT, 'objects', 'stick.png'), (0, 0, 16, 16),
+                                            WOOD, ROCK).image(), 'stick'),
+        'crude_axe': carry_poses(recolour_sheet(os.path.join(CONTENT, 'objects', 'crude_axe.png'), (0, 0, 16, 16),
+                                                WOOD, ROCK).image(), 'crude_axe'),
     }
+    # carried overhead: the same art without its ground shadow
+    out['log_carry'], out['board_stack_carry'], out['boulder_carry'] = \
+        log(False).image(), board_stack(False).image(), boulder(False).image()
     for name, im in out.items():
         im.save(os.path.join(OUT, name + '.png'))
     d = dungeon_sheet()

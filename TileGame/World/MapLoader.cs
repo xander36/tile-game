@@ -45,8 +45,8 @@ public static class MapLoader
 
     private static readonly char[] GrassVariants = { 'f', 'g', 'h', 'i' };
 
-    private static readonly HashSet<char> EnemyChars = new() { 'o', '0', 'r', 'R' };
-    private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F', 'B' };
+    private static readonly HashSet<char> EnemyChars = new() { 'o', '0', 'r', 'R', 'V' };   // V = a wandering villager
+    private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F', 'B', 'G', 'E', 'Y', 'O', 'C', 'N', 'K' };
 
     public static (TileMap Map, Vector2 PlayerSpawn, IReadOnlyList<EnemySpawn> Enemies, IReadOnlyList<ObjectSpawn> Objects) Load(
         string directory, IReadOnlyDictionary<char, TileDefinition> defs)

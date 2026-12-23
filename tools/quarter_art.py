@@ -163,13 +163,15 @@ class BlendStyle(Style):
     inset = 2
     radius = 4
 
-    GRASS = [hexc('3d9a4a'), hexc('4fb85a'), hexc('66d26c'), hexc('92e68e')]   # dark .. light
-    SAND = [hexc('b89c58'), hexc('dcc47a'), hexc('ecd896'), hexc('f8ecbc')]
-    DIRT = [hexc('7a5530'), hexc('a2733f'), hexc('bf9058'), hexc('d6ac76')]
-    WATER = [hexc('2a4f9c'), hexc('3a6cc4'), hexc('4f8ae0'), hexc('a8d4f8')]
-    STONE = [hexc('5a5e6e'), hexc('8a8e9c'), hexc('aeb2be'), hexc('d0d4dc')]
-    OUTLINE = {'path': hexc('5e3e22'), 'sand': hexc('9c8044'), 'water': hexc('24406e'), 'stone': hexc('3e4250')}
-    BANK = [hexc('4e4a46'), hexc('6a645c')]
+    # Gritty and muted, to sit with the survival trees; the path is the same timber-brown family
+    # as the wood (tools/tree_art.py) and the stone matches the boulders.
+    GRASS = [hexc('46633a'), hexc('557542'), hexc('65874b'), hexc('7d9a5a')]   # dark .. light
+    SAND = [hexc('8f7d58'), hexc('a8946a'), hexc('bba87c'), hexc('cdbd94')]
+    DIRT = [hexc('54402e'), hexc('6a523a'), hexc('7f6547'), hexc('957a58')]
+    WATER = [hexc('26405e'), hexc('2f5272'), hexc('3b6486'), hexc('6f93a8')]
+    STONE = [hexc('4c4f56'), hexc('676a70'), hexc('80838a'), hexc('9a9ca0')]
+    OUTLINE = {'path': hexc('3e2c1e'), 'sand': hexc('6c5c40'), 'water': hexc('1c2e44'), 'stone': hexc('33353b')}
+    BANK = [hexc('3a3632'), hexc('524c46')]
 
     def material_pixel(self, mat, X, Y, inside, frame):
         x, y = X % 16, Y % 16
@@ -267,8 +269,8 @@ def overworld_sheet(style):
             n = hash01(x, y, 77)
             px[16 + x, y] = BlendStyle.SAND[1] if n < 0.07 else BlendStyle.SAND[3] if n > 0.94 else BlendStyle.SAND[2]
 
-    BR = [hexc('8e2a3c'), hexc('b23a4e'), hexc('cc5064'), hexc('e07888')]
-    MO, MO_DK = hexc('b0a088'), hexc('7e6e5a')
+    BR = [hexc('542a2a'), hexc('6a3634'), hexc('7e4440'), hexc('925a52')]   # old weathered brick
+    MO, MO_DK = hexc('857c6c'), hexc('5e574c')
 
     def brick(ox, oy, rows, dark):
         for y in rows:

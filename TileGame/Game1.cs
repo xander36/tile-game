@@ -23,6 +23,7 @@ public class SceneState
     public Texture2D TileSheet;
     public WorldObjectMap Objects;
     public List<Seeker> Enemies;
+    public List<Villager> Villagers = new();
     public Vector2 Spawn;
 }
 
@@ -67,6 +68,12 @@ public class Game1 : Game
     private readonly Dictionary<ArtStyle, IReadOnlyDictionary<WorldObjectType, Texture2D>> _objectSprites = new();
     private readonly Dictionary<ArtStyle, Dictionary<WorldObjectType, Texture2D[]>> _styleVariants = new();
     private readonly Dictionary<ArtStyle, Texture2D> _dungeonSheets = new();
+    private readonly Dictionary<ArtStyle, CharacterLook> _looks = new();
+    private CharacterLook _villagerLook;
+
+    // NP_POSES=path draws the player in every carry case, facing and walk frame, saves the sheet
+    // and exits (checked by tools/check_poses.py: each case must be one connected shape).
+    private readonly string _posesPath = Environment.GetEnvironmentVariable("NP_POSES");
     private ArtStyle _style = Environment.GetEnvironmentVariable("NP_STYLE") == "blend" ? ArtStyle.Blend : ArtStyle.Arc;
     private int _paintMaterial = 1;   // index into QuarterTerrain.Materials + 1; keys 1-4 pick it
     private double _time;
@@ -108,6 +115,7 @@ public class Game1 : Game
     protected override void LoadContent()
     {
         _spriteBatch  = new SpriteBatch(GraphicsDevice);
+        GameData.Load();
         _dungeonSheet = Content.Load<Texture2D>("dungeon_tiles");
         _overworldTilesSheet = Content.Load<Texture2D>("overworld_tiles");
         _oozeSheet    = Content.Load<Texture2D>("ooze_sprites");
@@ -137,18 +145,51 @@ public class Game1 : Game
             _groundSheets[style] = Content.Load<Texture2D>(style == ArtStyle.Arc ? "overworld_tiles" : dir + "overworld_tiles");   // ARC = the original sheet
         }
 
-        _objectSprites[ArtStyle.Arc] = _worldObjectSprites;
+        // Blend art exists for every type that has a drawn sprite (tools/object_art.py, tech_art.py).
+        // ARC keeps Alexander's originals where there are any and borrows the blend art for the rest.
         var blend = new Dictionary<WorldObjectType, Texture2D>(_worldObjectSprites);
-        foreach (var (type, file) in new[] {
-            (WorldObjectType.Stick, "stick"), (WorldObjectType.Flint, "flint"), (WorldObjectType.CrudeAxe, "crude_axe"),
-            (WorldObjectType.Stump, "stump"), (WorldObjectType.Log, "log"), (WorldObjectType.BoardStack, "board_stack"),
-            (WorldObjectType.Table, "table"), (WorldObjectType.Boulder, "boulder") })
-            blend[type] = Content.Load<Texture2D>("objects/blend/" + file);
+        foreach (var type in Enum.GetValues<WorldObjectType>())
+        {
+            var file = "objects/blend/" + GameData.NameOf(type);
+            if (System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, Content.RootDirectory, file + ".xnb")))
+                blend[type] = Content.Load<Texture2D>(file);
+        }
         _objectSprites[ArtStyle.Blend] = blend;
+        var arc = new Dictionary<WorldObjectType, Texture2D>(blend);
+        foreach (var (t, tex) in _worldObjectSprites) arc[t] = tex;
+        _objectSprites[ArtStyle.Arc] = arc;
         _styleVariants[ArtStyle.Arc] = new();
         _styleVariants[ArtStyle.Blend] = new()
         {
             [WorldObjectType.Tree] = new[] { 0, 1, 2, 3 }.Select(i => Content.Load<Texture2D>($"objects/blend/tree_{i}")).ToArray(),
+        };
+        _looks[ArtStyle.Arc] = new CharacterLook { Body = _playerSheet, Lifting = _playerLiftingSheet };
+        // Blend: Alexander's ARCRPG sheets, textured by tools/arc_texture.py. NP_CHAR=rig swaps in
+        // the 16x24 rig character (tools/character_art.py) with its hold poses instead.
+        bool rig = Environment.GetEnvironmentVariable("NP_CHAR") == "rig";
+        _looks[ArtStyle.Blend] = new CharacterLook
+        {
+            Body = Content.Load<Texture2D>("characters/blend/arc_body"),
+            Lifting = Content.Load<Texture2D>("characters/blend/arc_lifting"),
+            Rig = rig ? CharacterRig.Load(Content.Load<Texture2D>("characters/blend/player"),
+                System.IO.Path.Combine(AppContext.BaseDirectory, "Content", "characters", "blend", "player.json")) : null,
+            HeldTools = new Dictionary<WorldObjectType, Texture2D>
+            {
+                [WorldObjectType.Stick]    = Content.Load<Texture2D>("objects/blend/held_stick"),
+                [WorldObjectType.CrudeAxe] = Content.Load<Texture2D>("objects/blend/held_crude_axe"),
+            },
+            Carried = new Dictionary<WorldObjectType, Texture2D>
+            {
+                [WorldObjectType.Log]        = Content.Load<Texture2D>("objects/blend/log_carry"),
+                [WorldObjectType.BoardStack] = Content.Load<Texture2D>("objects/blend/board_stack_carry"),
+                [WorldObjectType.Boulder]    = Content.Load<Texture2D>("objects/blend/boulder_carry"),
+            },
+        };
+        _villagerLook = new CharacterLook
+        {
+            Body = Content.Load<Texture2D>("characters/blend/villager_body"),
+            Lifting = Content.Load<Texture2D>("characters/blend/villager_lifting"),
+            Carried = _looks[ArtStyle.Blend].Carried,
         };
         _dungeonSheets[ArtStyle.Arc] = _dungeonSheet;
         _dungeonSheets[ArtStyle.Blend] = Content.Load<Texture2D>("terrain/blend/dungeon_tiles");
@@ -159,6 +200,26 @@ public class Game1 : Game
         _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
 
         _player = new Player(_scenes[_currentScene].Spawn, _playerSheet, _playerLiftingSheet);
+        // Facing a villager, the player can recruit or assign it; those options come first.
+        _player.CreatureOptions = p =>
+        {
+            var (fx, fy) = p.FacedTile;
+            var v = _scenes[_currentScene].Villagers.FirstOrDefault(v => v.Tile == new Point(fx, fy));
+            return v == null ? Enumerable.Empty<Option>() : v.OptionsFor(p);
+        };
+        if (Environment.GetEnvironmentVariable("NP_SIM") == "1")
+        {
+            var sim = LoadScene(Scene.Overworld);
+            Environment.Exit(Dev.TechTreeSim.Run(sim.Map, sim.Objects) == 0 ? 0 : 1);
+        }
+
+        if (Environment.GetEnvironmentVariable("NP_DEMO") == "village")
+        {
+            _currentScene = Scene.Overworld;
+            Dev.DemoVillage.Setup(_scenes[Scene.Overworld], _player,
+                at => new Villager(at, _playerSheet, _playerLiftingSheet) { Look = _villagerLook });
+            _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
+        }
 
         var warp = Environment.GetEnvironmentVariable("NP_WARP")?.Split(',');
         if (warp is { Length: 2 } && int.TryParse(warp[0], out var wx) && int.TryParse(warp[1], out var wy))
@@ -183,13 +244,16 @@ public class Game1 : Game
         {
             int tx = (int)(spawnObj.Position.X / TileMap.TileSize);
             int ty = (int)(spawnObj.Position.Y / TileMap.TileSize);
-            objects.TryPlace(tx, ty, MakeWorldObject(spawnObj.Type));
+            objects.Place(tx, ty, MakeWorldObject(spawnObj.Type));
         }
 
         var enemies = new List<Seeker>();
+        var villagers = new List<Villager>();
+        foreach (var e in enemySpawns.Where(e => e.Type == 'V'))
+            villagers.Add(new Villager(e.Position, _playerSheet, _playerLiftingSheet) { Look = _villagerLook });
         if (spawnEnemies)
         {
-            foreach (var e in enemySpawns)
+            foreach (var e in enemySpawns.Where(e => e.Type != 'V'))
             {
                 var (sheet, health, speed) = e.Type switch
                 {
@@ -200,7 +264,7 @@ public class Game1 : Game
             }
         }
 
-        return new SceneState { Map = map, TileSheet = tileSheet, Objects = objects, Enemies = enemies, Spawn = spawn };
+        return new SceneState { Map = map, TileSheet = tileSheet, Objects = objects, Enemies = enemies, Villagers = villagers, Spawn = spawn };
     }
 
     private static WorldObject MakeWorldObject(char type) => type switch
@@ -209,6 +273,13 @@ public class Game1 : Game
         'S' => new WorldObject(WorldObjectType.Stick,  isNatural: true),
         'F' => new WorldObject(WorldObjectType.Flint,  isNatural: true),
         'B' => new WorldObject(WorldObjectType.Boulder, isNatural: true),
+        'G' => new WorldObject(WorldObjectType.TallGrass, isNatural: true),
+        'E' => new WorldObject(WorldObjectType.Reeds, isNatural: true),
+        'Y' => new WorldObject(WorldObjectType.Clay, isNatural: true),
+        'O' => new WorldObject(WorldObjectType.Stone, isNatural: true),
+        'C' => new WorldObject(WorldObjectType.CopperVein, isNatural: true),
+        'N' => new WorldObject(WorldObjectType.TinVein, isNatural: true),
+        'K' => new WorldObject(WorldObjectType.CropRipe, isNatural: true),     // a wild patch of grain
         _   => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -263,9 +334,14 @@ public class Game1 : Game
             }
 
             _player.Update(_input, scene.Map, scene.Enemies, gameTime, scene.Objects);
+            scene.Objects.Tick(dt);
+            Interactions.TickMachines(scene.Map, scene.Objects, dt);
+            Automation.Tick(scene.Map, scene.Objects, dt);
 
             foreach (var enemy in scene.Enemies)
                 enemy.Update(_player, scene.Map, gameTime, scene.Objects);
+            foreach (var v in scene.Villagers)
+                v.Think(scene.Map, scene.Objects, _player, gameTime);
 
             _camera.Follow(
                 _player.Position + new Vector2(TileMap.TileSize / 2f),
@@ -310,6 +386,14 @@ public class Game1 : Game
 
     protected override void Draw(GameTime gameTime)
     {
+        _player.Look = _looks[_style];
+        if (_posesPath != null)
+        {
+            SavePoseSheet(_posesPath);
+            Exit();
+            return;
+        }
+
         GraphicsDevice.Clear(Color.Black);
         var scene = _scenes[_currentScene];
 
@@ -321,6 +405,7 @@ public class Game1 : Game
         var groundSheet = _currentScene == Scene.Overworld ? _groundSheets[_style] : _dungeonSheets[_style];
         scene.Map.Draw(_spriteBatch, groundSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale,
             _terrainSheets[_style], _time);
+        scene.Objects.DrawFloor(_spriteBatch, _objectSprites[_style], _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale, (float)_time);
         scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
 
         DrawYSorted(scene);
@@ -330,7 +415,12 @@ public class Game1 : Game
         // Screen-space UI (no transform)
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
-        var anchor = (_player.Position + new Vector2(TileMap.TileSize / 2f, -_player.HeadroomAbove - 2) - _camera.Position) * Scale;
+        var anchor = (_player.Position + new Vector2(TileMap.TileSize / 2f, -_player.HeadroomAbove(_objectSprites[_style]) - 2) - _camera.Position) * Scale;
+        foreach (var v in scene.Villagers)
+        {
+            var at = (v.Position + new Vector2(TileMap.TileSize / 2f, -v.HeadroomAbove(_objectSprites[_style]) - 2) - _camera.Position) * Scale;
+            _hud.DrawTag(_spriteBatch, v.Status, at);
+        }
         _hud.Draw(_spriteBatch, _player, WindowW, WindowH, scene.Objects, anchor);
         _hud.DrawStatus(_spriteBatch,
             $"F2 STYLE: {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}   1-{QuarterTerrain.Materials.Length} PAINT: {QuarterTerrain.Materials[_paintMaterial - 1].Name}   MOUSE L/R",
@@ -356,6 +446,37 @@ public class Game1 : Game
 
         if (_shotPath != null && --_shotFrames <= 0) SaveScreenshotAndExit();
     }
+
+    private void SavePoseSheet(string path)
+    {
+        var held = new WorldObjectType?[] { null, WorldObjectType.Stick, WorldObjectType.CrudeAxe, WorldObjectType.Flint,
+            WorldObjectType.Log, WorldObjectType.BoardStack, WorldObjectType.Boulder,
+            WorldObjectType.StoneAxe, WorldObjectType.BronzeAxe, WorldObjectType.StoneHammer, WorldObjectType.Sickle, WorldObjectType.Hoe,
+            WorldObjectType.CopperIngot, WorldObjectType.Kiln, WorldObjectType.Minecart };
+        var facings = new[] { Direction.South, Direction.East, Direction.West, Direction.North };
+        var steps = new[] { 0, 1, 3 };                 // stand, step A, step B in a 0,1,0,2 cycle
+        const int cw = 48, ch = 64;
+        using var rt = new RenderTarget2D(GraphicsDevice, facings.Length * steps.Length * cw, held.Length * ch);
+        GraphicsDevice.SetRenderTarget(rt);
+        GraphicsDevice.Clear(Color.Transparent);
+        _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+        for (int r = 0; r < held.Length; r++)
+            for (int c = 0; c < facings.Length * steps.Length; c++)
+            {
+                _player.WarpTo(new Vector2(c * cw + 16, r * ch + 32));
+                _player.SetPreviewPose(facings[c / steps.Length], steps[c % steps.Length], held[r]);
+                _player.Draw(_spriteBatch, _objectSprites[_style]);
+            }
+        _spriteBatch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        using var fs = System.IO.File.Create(path);
+        rt.SaveAsPng(fs, rt.Width, rt.Height);
+    }
+
+    private static Vector2 Direction2(Direction d) => d switch
+    {
+        Direction.North => new Vector2(0, -1), Direction.South => new Vector2(0, 1), Direction.West => new Vector2(-1, 0), _ => new Vector2(1, 0),
+    };
 
     private static Vector2 MapPixelSize(SceneState s) => new(s.Map.Width * TileMap.TileSize, s.Map.Height * TileMap.TileSize);
 
@@ -402,7 +523,26 @@ public class Game1 : Game
             var destRect = new Rectangle(
                 (int)pos.X + (TileMap.TileSize - texture.Width) / 2, (int)pos.Y + TileMap.TileSize - texture.Height,
                 texture.Width, texture.Height);
-            drawables.Add((pos.Y + TileMap.TileSize, () => _spriteBatch.Draw(texture, destRect, Color.White)));
+            var sprites = _objectSprites[_style];
+            drawables.Add((pos.Y + TileMap.TileSize, () =>
+            {
+                _spriteBatch.Draw(texture, destRect, Color.White);
+                if (obj.Contents.Count > 0) WorldObjectMap.DrawContents(_spriteBatch, sprites, obj, pos);
+            }));
+        }
+
+        // A hitched cart trails on the tile the player last left, sliding along with them.
+        if (_player.Hitched is { } cart && _objectSprites[_style].TryGetValue(cart.Type, out var cartTex))
+        {
+            var behind = _player.Position - Direction2(_player.Facing) * TileMap.TileSize;
+            var rect = new Rectangle((int)behind.X, (int)behind.Y + TileMap.TileSize - cartTex.Height, cartTex.Width, cartTex.Height);
+            var fx = _player.Facing == Direction.West ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+            var sprites = _objectSprites[_style];
+            drawables.Add((behind.Y + TileMap.TileSize, () =>
+            {
+                _spriteBatch.Draw(cartTex, rect, null, Color.White, 0f, Vector2.Zero, fx, 0f);
+                WorldObjectMap.DrawContents(_spriteBatch, sprites, cart, behind);
+            }));
         }
 
         foreach (var enemy in scene.Enemies)
@@ -412,6 +552,8 @@ public class Game1 : Game
         }
 
         drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _objectSprites[_style])));
+        foreach (var v in scene.Villagers)
+            drawables.Add((v.Position.Y + TileMap.TileSize, () => v.Draw(_spriteBatch, _objectSprites[_style])));
 
         drawables.Sort((a, b) => a.SortY.CompareTo(b.SortY));
         foreach (var (_, draw) in drawables) draw();

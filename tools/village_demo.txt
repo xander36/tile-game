@@ -1,0 +1,88 @@
+# The later tech tree running together (see TileGame/Dev/DemoVillage.cs for the setup).
+#   cd TileGame && NP_STYLE=blend NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt NP_RECORD=/tmp/village.mp4 dotnet run
+# The player starts at (7,23), holding copper ore, next to a minecart at the quarry end of a rail.
+
+caption TECH TREE DEMO SETUP: A SMALL SETTLEMENT
+wait 2.0
+
+caption LOAD THE MINECART: IT RUNS THE RAIL ON ITS OWN
+face E
+wait 0.4
+press E
+wait 0.5
+walk S 1
+walk E 10
+face N
+wait 1.6
+
+caption IT UNLOADS INTO THE KILN: ORE + FUEL = COPPER
+wait 2.4
+
+caption CARRY THE INGOT TO THE FORGE
+face E
+wait 0.4
+press E
+wait 0.3
+walk N 4
+face N
+wait 0.4
+press E
+wait 0.8
+
+caption THE FORGE NEEDS A HAMMER STRIKE
+walk S 1
+face W
+wait 0.4
+press E
+wait 0.3
+walk N 1
+face N
+wait 0.4
+press E
+wait 1.2
+caption ONE INGOT, FOUR RAILS
+wait 1.6
+
+caption HANDS FULL: SET THE HAMMER DOWN
+face E
+wait 0.3
+press E
+wait 0.8
+
+caption A WATER WHEEL POWERS THE SAWMILL
+walk S 4
+walk E 9
+wait 2.5
+caption BELTS FEED IT LOGS AND CARRY BOARDS OFF
+wait 2.5
+caption VILLAGERS: WOODCUTTER AND HAULER
+wait 3.0
+caption THEY USE THE SAME ONE-HAND RULES AS YOU
+wait 3.0
+
+caption RIPE GRAIN: HARVEST BY HAND
+walk W 6
+walk N 9
+walk E 1
+walk N 2
+face W
+wait 0.4
+press E
+wait 1.0
+
+caption A WANDERER. Q CYCLES WHAT YOU CAN DO
+walk S 1
+face E
+wait 1.0
+press Q
+wait 0.9
+press Q
+wait 0.9
+press Q
+wait 0.9
+caption OFFER WHEAT: RECRUITED
+press E
+wait 2.0
+caption
+wait 1.0
+end

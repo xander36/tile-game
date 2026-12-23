@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using TileGame.Entities;
+
 namespace TileGame.World;
 
 public class WorldObject
@@ -10,10 +13,48 @@ public class WorldObject
     // WorldObjectMap.TryPlace, not by callers constructing a WorldObject directly.
     public SubCell Cells;
 
+    // Shared by every object that holds things (stations, carts, sheds, minecarts, belt cells):
+    // one list of stacks. A station's slots are its current recipe's inputs; a holder's are bays.
+    public List<Stack> Contents = new();
+    public int RecipeIndex;
+    public float Timer;                  // regrowth, powered processing, belt movement
+    public bool Watered;                 // crops grow twice as fast
+    public bool Moving;                  // a minecart under way
+    public Microsoft.Xna.Framework.Vector2 Slide;   // draw offset while sliding into its tile
+    public Direction Dir = Direction.East;   // rails, belts, laid things
+
+    public ObjectInfo Info => GameData.Info(Type);
+
     public WorldObject(WorldObjectType type, int count = 0, bool isNatural = false)
     {
         Type = type;
         Count = count;
         IsNatural = isNatural;
+    }
+
+    public int CountOf(WorldObjectType t)
+    {
+        int n = 0;
+        foreach (var s in Contents) if (s.Type == t) n += s.Count;
+        return n;
+    }
+
+    public void Add(WorldObjectType t, int n)
+    {
+        for (int i = 0; i < Contents.Count; i++)
+            if (Contents[i].Type == t) { Contents[i] = new Stack(t, Contents[i].Count + n); return; }
+        Contents.Add(new Stack(t, n));
+    }
+
+    public void RemoveCount(WorldObjectType t, int n)
+    {
+        for (int i = Contents.Count - 1; i >= 0 && n > 0; i--)
+        {
+            if (Contents[i].Type != t) continue;
+            int take = System.Math.Min(n, Contents[i].Count);
+            n -= take;
+            if (Contents[i].Count == take) Contents.RemoveAt(i);
+            else Contents[i] = new Stack(t, Contents[i].Count - take);
+        }
     }
 }
