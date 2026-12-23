@@ -16,4 +16,13 @@ public enum WorldObjectType
     Kiln, Forge, Sawmill, Cart, StorageShed, WaterWheel, Minecart,
     // floor layer
     TallGrass, Stubble, Reeds, ReedsCut, Soil, Sprout, Crop, CropRipe, Rail, Belt, WildGrain, GrainStubble,
+    // animals and what they give
+    Beast, PackBeast, Rockfall, Thicket, Hide, RawMeat, RoastMeat,
+    // tier 2 crafts
+    Leather, Cloth, Waterskin, WaterskinFull, HutKit, Hut, Tannery, Loom, Water,
+    // tier 3-4 metals and machines
+    CoalSeam, IronVein, Coal, IronOre, IronIngot, SteelIngot, SteelAxe, BronzePick,
+    Pipe, Shaft, SteamEngine, BlastFurnace,
+    // kits: big structures folded into one carryable tile
+    ShedKit, WheelKit, SawmillKit, TanneryKit, EngineKit, FurnaceKit,
 }

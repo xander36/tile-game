@@ -1,0 +1,39 @@
+# Big structures stand on 2x1 or 2x2 tiles; to move one, pack it into a one-tile kit.
+#   cd TileGame && NP_DEMO=village NP_WARP=27,15 NP_STYLE=blend NP_SCRIPT=../tools/kits_demo.txt NP_RECORD=/tmp/kits.mp4 dotnet run
+
+caption BIG THINGS STAND ON 2x1 OR 2x2 TILES
+face W
+act DROP
+wait 1.2
+caption A WATER WHEEL KIT: ONE TILE, CARRIED OVERHEAD
+goto 28 15 E
+wait 0.5
+act PICK
+wait 0.8
+caption A GHOST SHOWS WHERE IT WOULD STAND
+goto 27 15 N
+wait 2.2
+caption RED: A WHEEL NEEDS WATER BESIDE IT
+wait 1.6
+caption BY THE STREAM IT FITS: HOLD E TO BUILD
+goto 29 15 E
+wait 1.4
+act BUILD
+wait 1.6
+
+caption A LIVED-IN HUT STAYS PUT
+goto 18 12 N
+wait 2.2
+caption AN EMPTY ONE PACKS UP INTO ITS KIT
+goto 21 12 N
+wait 0.8
+act PACK
+wait 1.0
+caption CARRY IT, AND PITCH IT SOMEWHERE ELSE
+goto 24 12 N
+wait 1.6
+act PITCH
+wait 1.6
+caption
+wait 0.5
+end

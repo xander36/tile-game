@@ -13,6 +13,7 @@ public sealed class HudFrame
 {
     public Player Player;
     public WorldObjectMap Objects;
+    public TileMap Map;
     public IReadOnlyDictionary<WorldObjectType, Texture2D> Sprites;
     public int ScreenW, ScreenH;
     public Vector2 HeadAnchor;            // screen point just above the player's head (and load)
@@ -101,7 +102,7 @@ public class Hud
     private void DrawGoal(SpriteBatch sb, HudFrame f)
     {
         if (f.Goal == null) return;
-        string head = $"GOAL {f.GoalIndex + 1}/{f.GoalCount}";
+        string head = $"{f.Goal.Tier}  {f.GoalIndex + 1}/{f.GoalCount}";
         int w = Math.Max(_font.MeasureWidth(f.Goal.Title, S), _font.MeasureWidth(f.Goal.Hint, S)) + 16;
         w = Math.Max(w, _font.MeasureWidth(head, S) + 16);
         var r = new Rectangle(Margin, Margin + 22, w, LineH * 3 + 6);
@@ -122,18 +123,23 @@ public class Hud
         if (p.Hitched is { } cart)
         {
             Icon(sb, f, cart.Type, slot.Center, 44);
-            name = "PULLING " + GameData.Display(cart.Type);
+            name = (cart.Info.Light ? "LEADING " : "PULLING ") + GameData.Display(cart.Type);
             sub = cart.Contents.Count == 0 ? "EMPTY" : string.Join(" ", cart.Contents.Select(c => $"{GameData.Display(c.Type)} {c.Count}"));
         }
         else if (p.Held is { } h)
         {
             Icon(sb, f, h.Type, slot.Center, 44);
             name = GameData.Display(h.Type);
-            if (h.Count > 1)
+            if (h.Count > 1 || GameData.Info(h.Type).Gives != null)
             {
-                sub = $"STACK OF {h.Count}";
+                sub = GameData.Info(h.Type).Gives != null ? $"{h.Count} USE{(h.Count == 1 ? "" : "S")} LEFT" : $"STACK OF {h.Count}";
                 string c = h.Count.ToString();
                 _font.DrawString(sb, c, new Vector2(slot.Right - 6 - _font.MeasureWidth(c, S), slot.Bottom - 6 - 5 * S), KeyFace, S);
+            }
+            if (GameData.Info(h.Type).Builds is { } b)
+            {
+                var bi = GameData.Info(b);
+                sub = $"BUILDS A {bi.W}x{bi.H} {GameData.Display(b)}";
             }
         }
         else
@@ -156,6 +162,7 @@ public class Hud
         var (tx, ty) = f.Player.FacedTile;
         var target = f.Objects.GetAll(tx, ty).FirstOrDefault(o => Interactions.CurrentRecipe(o) != null || o.Info.Holder > 0);
         if (target == null) return;
+        var (ax, ay) = f.Objects.AnchorOf(target) ?? (tx, ty);
 
         var rows = new List<(WorldObjectType? Icon, string Text, Color Col)>();
         string title = GameData.Display(target.Type);
@@ -173,14 +180,26 @@ public class Hud
                 rows.Add((i.Type, $"{GameData.Display(i.Type)}  {have}/{need}", have >= i.Count ? Good : TextCol));
             }
             if (rec.Strike != null) rows.Add((null, $"THEN STRIKE WITH A {rec.Strike.ToUpperInvariant()}", Dim));
-            if (rec.Powered > 0) rows.Add((null, Interactions.Powered(f.Objects, tx, ty) ? "POWERED: WORKS BY ITSELF" : "NEEDS A WATER WHEEL BESIDE IT", Dim));
+            if (rec.Powered > 0) rows.Add((null, Interactions.Powered(f.Objects, ax, ay, target.Type) ? "POWERED: WORKS BY ITSELF" : "NEEDS POWER: A WHEEL OR SHAFT BESIDE IT", Dim));
             if (target.Contents.Count == 0 && list.Count > 1) rows.Add((null, "EMPTY HANDS: CHANGE PLAN", Dim));
         }
         else
         {
             corner = $"{target.Contents.Count}/{target.Info.Holder} BAYS";
-            if (target.Contents.Count == 0) rows.Add((null, "EMPTY", Dim));
-            foreach (var c in target.Contents) rows.Add((c.Type, $"{GameData.Display(c.Type)}  {c.Count}", TextCol));
+            if (target.Info.Fuel is { } fuel)
+            {
+                corner = target.On ? "RUNNING" : "STOPPED";
+                int have = target.CountOf(fuel);
+                rows.Add((fuel, $"{GameData.Display(fuel)}  {have}/{target.Info.Bay}", have > 0 ? Good : TextCol));
+                bool water = Networks.WaterBeside(f.Map, ax, ay, target.Type);
+                rows.Add((WorldObjectType.Water, water ? "WATER: YES" : "NEEDS WATER BESIDE IT", water ? Good : TextCol));
+                rows.Add((null, target.On ? "POWERS SHAFTS AND MACHINES BESIDE IT" : have == 0 ? "LOAD COAL TO START" : "WAITING FOR WATER", Dim));
+            }
+            else
+            {
+                if (target.Contents.Count == 0) rows.Add((null, "EMPTY", Dim));
+                foreach (var c in target.Contents) rows.Add((c.Type, $"{GameData.Display(c.Type)}  {c.Count}", TextCol));
+            }
         }
 
         int w = Math.Max(_font.MeasureWidth(title, S) + _font.MeasureWidth(corner, S) + 24,
@@ -218,7 +237,7 @@ public class Hud
             Rects.Add(("hint", hr));
             return;
         }
-        string verb = opt.Label;
+        string verb = opt.Off ? $"{opt.Label}: {opt.Tag}" : opt.Label;
         int pipsW = opt.Need > 1 ? opt.Need * 6 + 4 : 0;
         string next = p.Options.Count > 1 ? "NEXT: " + p.Options[(p.Choice + 1) % p.Options.Count].Label : null;
         string count = $"  {p.Choice + 1}/{p.Options.Count}";
@@ -238,8 +257,8 @@ public class Hud
         Box(sb, r, "prompt");
 
         int y = r.Y + 5;
-        Key(sb, "E", r.X + 5, y - 1);
-        _font.DrawString(sb, verb, new Vector2(r.X + 24, y + 1), TextCol, S);
+        Key(sb, "E", r.X + 5, y - 1, opt.Off);
+        _font.DrawString(sb, verb, new Vector2(r.X + 24, y + 1), opt.Off ? Dim : TextCol, S);
         int x = r.X + 24 + _font.MeasureWidth(verb, S) + 6;
         if (opt.Need > 1)
             for (int i = 0; i < opt.Need; i++)
@@ -332,9 +351,9 @@ public class Hud
         Rects.Add((name, r));
     }
 
-    private void Key(SpriteBatch sb, string k, int x, int y)
+    private void Key(SpriteBatch sb, string k, int x, int y, bool off = false)
     {
-        sb.Draw(_pixel, new Rectangle(x, y, 14, 13), KeyFace);
+        sb.Draw(_pixel, new Rectangle(x, y, 14, 13), off ? new Color(110, 106, 92) : KeyFace);
         sb.Draw(_pixel, new Rectangle(x, y + 12, 14, 2), new Color(150, 140, 110));
         _font.DrawString(sb, k, new Vector2(x + 4, y + 2), KeyInk, S);
     }

@@ -36,7 +36,8 @@ ARCRPG's image folder.
 | `TileGame/Content/terrain/blend/sand.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
 | `TileGame/Content/terrain/blend/stone.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
 | `TileGame/Content/terrain/blend/water.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
-| `TileGame/Content/terrain/blend/overworld_tiles.png` | Claude, drawn by code in `tools/quarter_art.py` (blend-style grass, sand and ARCRPG brick grammar); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/overworld_tiles.png` | Claude, drawn by code in `tools/quarter_art.py` (blend-style grass, sand and ARCRPG brick grammar, plus natural rock top/face cells); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/arc/overworld_tiles.png` | Alexander's `TileGame/Content/overworld_tiles.png` unchanged, plus two natural rock cells (top, face) drawn by Claude in code in `tools/quarter_art.py`, in ARCRPG's cave greys | 2026-12-23 |
 | `TileGame/Content/objects/blend/tree_0.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/tree_1.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/tree_2.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
@@ -102,6 +103,75 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/blend/hoe.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/wild_grain.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/grain_stubble.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/beast.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/pack_beast.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/rockfall.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/thicket.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/hide.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/hut_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/shed_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/wheel_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/sawmill_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/tannery_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/engine_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/furnace_kit.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/hut.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/tannery.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/loom.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/steam_engine.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/blast_furnace.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/coal_seam.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/iron_vein.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/raw_meat.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/roast_meat.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/leather.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/cloth.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/waterskin.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/waterskin_full.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/water.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/coal.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/iron_ore.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/iron_ingot.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/steel_ingot.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/pipe.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/shaft.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/steel_axe.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/bronze_pick.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
+
+## Sounds (CC0, public domain)
+
+Every sound is from a pack released under CC0 1.0 (public domain dedication: no rights reserved,
+no attribution required; credited here anyway). Converted with ffmpeg to 16-bit mono 44.1 kHz
+WAV, nothing else changed. Which event plays which clip: `TileGame/Content/sounds/sounds.json`.
+
+| File | Author / source | Added |
+|---|---|---|
+| `TileGame/Content/sounds/c100_bell_01.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `bell_01`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_door_close_01.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `door_close_01`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_hit_03.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `hit_03`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_plop_01.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `plop_01`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_slam_04.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `slam_04`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_splash_01.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `splash_01`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_splash_02.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `splash_02`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_tools_01.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `tools_01`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_tools_02.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `tools_02`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_tools_03.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `tools_03`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_wooden_01.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `wooden_01`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_wooden_02.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `wooden_02`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/c100_wooden_03.wav` | "100 CC0 SFX" by rubberduck (https://opengameart.org/content/100-cc0-sfx), CC0 / public domain; clip `wooden_03`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_bite-small.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `bite-small`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_cloth-heavy.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `cloth-heavy`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_cloth.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `cloth`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_interface1.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `interface1`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_interface3.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `interface3`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_metal-small1.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `metal-small1`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_mnstr1.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `mnstr1`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_mnstr2.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `mnstr2`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_mnstr3.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `mnstr3`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_swing.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `swing`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_swing2.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `swing2`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_swing3.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `swing3`, converted to 16-bit mono WAV | 2026-12-23 |
+| `TileGame/Content/sounds/rpg_wood-small.wav` | "RPG Sound Pack" by artisticdude (https://opengameart.org/content/rpg-sound-pack), CC0 / public domain; clip `wood-small`, converted to 16-bit mono WAV | 2026-12-23 |
 
 ## Kept out of the repo (in gitignored `ref/`)
 

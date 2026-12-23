@@ -324,6 +324,8 @@ STONE = [hexc('2f3240'), hexc('5f6375'), hexc('8a8e9e'), hexc('a9adba')]   # kna
 
 GROUND = [hexc('3b3836'), hexc('5a5550'), hexc('7a746c'), hexc('948d82')]     # ground stone: duller, warmer than knapped
 BRONZE = [hexc('4a2f1c'), hexc('7a5230'), hexc('a3743e'), hexc('c49a5c')]     # cast bronze, dull from the forge
+STEEL = [hexc('2a2e36'), hexc('4e5560'), hexc('7c8590'), hexc('b0b8c0')]      # forged steel: cold, a bright worked edge
+METAL_HEADS = ('bronze_axe', 'steel_axe', 'bronze_pick')                       # a socket collar, not cord
 
 
 def _head(rows):
@@ -347,6 +349,12 @@ HEADS = {
     # flint sickle: a short crescent hooking back from the tip, edge on the inside curve
     'sickle': (_head({2: {-1: 2, 0: 1}, 3: {-2: 2, -1: 1}, 4: {-2: 3, -1: 2, 0: 1}, 5: {-1: 3, 0: 3, 1: 2, 2: 1},
                       6: {2: 3, 3: 2}}), STONE, (1, 2)),
+    # steel axe: a long bearded blade, narrow at the socket and dropping low, bright worked edge
+    'steel_axe': (_head({2: {0: 1, 1: 1, 2: 1, 3: 1}, 3: {-1: 1, 0: 2, 1: 2, 2: 1, 3: 1, 4: 1}, 4: {-1: 2, 0: 2, 1: 2, 2: 2, 3: 2, 4: 1, 5: 1},
+                         5: {-1: 3, 0: 3, 1: 3, 2: 3, 3: 3, 4: 3, 5: 2}, -1: {0: 1, 1: 0}}), STEEL, (1, 2)),
+    # bronze pick: a curved bar across the shaft end, drawn to a point both ways
+    'bronze_pick': (_head({5: {2: 1}, 4: {1: 2, 2: 1}, 3: {0: 2, 1: 2}, 2: {0: 3, 1: 2}, 1: {0: 3}, 0: {0: 3},
+                           -1: {0: 3, 1: 2}, -2: {0: 2, 1: 2}, -3: {1: 2, 2: 1}, -4: {2: 1}}), BRONZE, (2, 3)),
     # stone hoe: a flat plate set square across the shaft end, digging edge outward
     'hoe': (_head({2: {0: 1, 1: 1}, 3: {-1: 2, 0: 2, 1: 1}, 4: {-1: 2, 0: 2, 1: 1}, 5: {-1: 3, 0: 3, 1: 2}}), GROUND, (1, 2)),
 }
@@ -424,12 +432,13 @@ def tool_cell(kind, view, reach=None, blade_flip=False):
             if 0 <= x < TOOL_CELL and 0 <= y < TOOL_CELL:
                 p[x, y] = pal[i]
         for k in wraps:                                # lashing or a metal collar over the shaft
-            band = pal if kind == 'bronze_axe' else LASHING
+            metal = kind in METAL_HEADS
+            band = pal if metal else LASHING
             if view == 'E':
-                p[tx - k, gy], p[tx - k, gy + 1] = band[-1 if kind == 'bronze_axe' else 0], band[1]
+                p[tx - k, gy], p[tx - k, gy + 1] = band[-1 if metal else 0], band[1]
             else:
                 y = ty + k if view == 'N' else ty - k
-                p[gx, y], p[gx + 1, y] = band[-1 if kind == 'bronze_axe' else 0], band[1]
+                p[gx, y], p[gx + 1, y] = band[-1 if metal else 0], band[1]
     # soft outline on the shaft's open ends only (the long sides already carry the dark wood)
     return im
 

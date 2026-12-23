@@ -6,7 +6,7 @@ using TileGame.World;
 
 namespace TileGame.Dev;
 
-// NP_DEMO=village: pre-builds a small tier-3 settlement in the overworld's open south half so the
+// NP_DEMO=village: pre-builds a small tier-4 settlement in the overworld's open south half so the
 // later tech-tree systems can be seen running together (tools/village_demo.txt records it).
 // Everything placed here is something the player can build in normal play.
 public static class DemoVillage
@@ -22,16 +22,24 @@ public static class DemoVillage
             o.Place(x, y, w);
             return w;
         }
+        // A big structure: its whole footprint cleared first (anchor = bottom-left tile).
+        WorldObject Big(int x, int y, WorldObjectType t)
+        {
+            foreach (var (fx, fy) in WorldObjectMap.Tiles(x, y, t)) Clear(fx, fy);
+            var w = new WorldObject(t);
+            if (!o.TryPlace(x, y, w)) Console.Error.WriteLine($"demo: no room for {t} at {x},{y}");
+            return w;
+        }
         WorldObject Station(int x, int y, WorldObjectType t, string plan)
         {
-            var w = Put(x, y, t);
+            var w = GameData.Info(t).IsBig ? Big(x, y, t) : Put(x, y, t);
             var list = GameData.Stations[w.Info.Station];
             w.RecipeIndex = Math.Max(0, list.FindIndex(r => r.Name == plan));
             return w;
         }
 
         // Keep the south lane (row 24) clear of felled timber: no trees right beside it.
-        foreach (var (x, y) in new[] { (21, 23), (27, 22) }) Clear(x, y);
+        foreach (var (x, y) in new[] { (21, 23), (27, 22), (22, 22), (24, 18), (22, 17) }) Clear(x, y);
 
         // Rail from the quarry to a kiln, a minecart waiting at the quarry end.
         for (int x = 8; x <= 17; x++) { Clear(x, 23); o.SetFloor(x, 23, new WorldObject(WorldObjectType.Rail) { Dir = Direction.East }); }
@@ -46,14 +54,15 @@ public static class DemoVillage
         Station(19, 19, WorldObjectType.Kiln, "CLAY JUG");
         Put(16, 21, WorldObjectType.StoneHammer);
 
-        // Stream: a water wheel powering a sawmill; a belt feeds it logs, another carries boards off.
-        Put(31, 20, WorldObjectType.WaterWheel);
-        Station(30, 20, WorldObjectType.Sawmill, "BOARDS");
-        for (int x = 25; x <= 29; x++) { Clear(x, 20); o.SetFloor(x, 20, new WorldObject(WorldObjectType.Belt) { Dir = Direction.East }); }
-        foreach (var x in new[] { 25, 26, 27, 28 }) o.TryPlace(x, 20, new WorldObject(WorldObjectType.Log));
-        for (int y = 21; y <= 22; y++) { Clear(30, y); o.SetFloor(30, y, new WorldObject(WorldObjectType.Belt) { Dir = Direction.South }); }
-        Put(28, 23, WorldObjectType.StorageShed).Add(WorldObjectType.Stone, 5);
-        Put(26, 23, WorldObjectType.StorageShed);
+        // Stream: a 2x1 water wheel on the bank powering a 2x1 sawmill; a belt feeds it logs from
+        // the west, and one tile of belt drops its boards south into a 2x2 shed.
+        var wheel = Big(30, 20, WorldObjectType.WaterWheel);
+        Station(28, 20, WorldObjectType.Sawmill, "BOARDS");
+        for (int x = 23; x <= 27; x++) { Clear(x, 20); o.SetFloor(x, 20, new WorldObject(WorldObjectType.Belt) { Dir = Direction.East }); }
+        foreach (var x in new[] { 23, 24, 25, 26 }) o.TryPlace(x, 20, new WorldObject(WorldObjectType.Log));
+        Clear(29, 21); o.SetFloor(29, 21, new WorldObject(WorldObjectType.Belt) { Dir = Direction.South });
+        Big(29, 23, WorldObjectType.StorageShed);
+        Big(26, 23, WorldObjectType.StorageShed).Add(WorldObjectType.Stone, 5);
 
         // A small farm by the path: plots at every stage.
         var stages = new[] { WorldObjectType.Soil, WorldObjectType.Sprout, WorldObjectType.Crop, WorldObjectType.CropRipe };
@@ -61,25 +70,51 @@ public static class DemoVillage
             for (int y = 13; y <= 14; y++)
                 Put(x, y, stages[(x - 17 + (y - 13) * 2) % 4]);
         Put(20, 13, WorldObjectType.CropRipe);
+        Put(17, 14, WorldObjectType.CropRipe); Put(19, 13, WorldObjectType.CropRipe);
+
+        // Steam by the stream: a 2x1 engine on the bank, a shaft run west to a 2x2 blast furnace
+        // with a charge of ore waiting, and loose coal to fire it with.
+        var engine = Big(31, 17, WorldObjectType.SteamEngine);
+        for (int x = 26; x <= 30; x++) { Clear(x, 17); o.SetFloor(x, 17, new WorldObject(WorldObjectType.Shaft) { Dir = Direction.East }); }
+        var furnace = Station(24, 17, WorldObjectType.BlastFurnace, "IRON INGOT");
+        furnace.Add(WorldObjectType.IronOre, 4); furnace.Add(WorldObjectType.Coal, 2);
+        Put(31, 18, WorldObjectType.Coal, 4);
+
+        // A copper pipe from the stream along row 13, a 2x1 tannery under its end, a loom beside.
+        for (int x = 21; x <= 30; x++) { Clear(x, 13); o.SetFloor(x, 13, new WorldObject(WorldObjectType.Pipe) { Dir = Direction.East }); }
+        Station(21, 14, WorldObjectType.Tannery, "LEATHER").Add(WorldObjectType.Hide, 1);
+        Station(23, 14, WorldObjectType.Loom, "CLOTH").Add(WorldObjectType.Fiber, 2);
+
+        // A pack beast with a load of stone, and a water wheel kit left on the bank to put up.
+        Put(25, 18, WorldObjectType.PackBeast).Add(WorldObjectType.Stone, 3);
+        Put(29, 15, WorldObjectType.WheelKit);
+
+        // 2x2 huts: the farmer's by the fields, the woodcutter's by the trees, the hauler's by the
+        // sheds, the miner's by the quarry, and two free ones so the wanderer can join.
+        Big(17, 11, WorldObjectType.Hut); Big(19, 11, WorldObjectType.Hut); Big(21, 11, WorldObjectType.Hut);
+        Big(20, 22, WorldObjectType.Hut); Big(24, 23, WorldObjectType.Hut); Big(12, 17, WorldObjectType.Hut);
 
         // Villagers: a woodcutter by the trees, a board hauler by the shed, a wanderer to recruit.
-        var wood = makeVillager(new Vector2(23 * 16, 20 * 16));
-        Recruit(wood, new Stack(WorldObjectType.StoneAxe), give: true);
-        var hauler = makeVillager(new Vector2(27 * 16, 22 * 16));
-        Recruit(hauler, new Stack(WorldObjectType.BoardStack), give: false);
-        var wanderer = makeVillager(new Vector2(22 * 16, 14 * 16));
-        scene.Villagers.AddRange(new[] { wood, hauler, wanderer });
+        var wood = makeVillager(new Vector2(23 * 16, 21 * 16));
+        Recruit(wood, new Point(20, 22), new Stack(WorldObjectType.StoneAxe), give: true);
+        var hauler = makeVillager(new Vector2(28 * 16, 21 * 16));
+        Recruit(hauler, new Point(24, 23), new Stack(WorldObjectType.BoardStack), give: false);
+        var wanderer = makeVillager(new Vector2(22 * 16, 13 * 16));      // already waiting by a free hut
+        var farmer = makeVillager(new Vector2(18 * 16, 12 * 16));
+        Recruit(farmer, new Point(17, 11), new Stack(WorldObjectType.Sickle), give: true);
+        var miner = makeVillager(new Vector2(12 * 16, 18 * 16));
+        Recruit(miner, new Point(12, 17), new Stack(WorldObjectType.BronzePick), give: true);
+        scene.Villagers.AddRange(new[] { wood, hauler, wanderer, farmer, miner });
 
         // The player starts at the quarry end of the rail with a lump of copper ore.
         player.WarpTo(new Vector2(7 * 16, 23 * 16));
         player.Held = new Stack(WorldObjectType.CopperOre);
     }
 
-    private static void Recruit(Villager v, Stack item, bool give)
+    private static void Recruit(Villager v, Point hut, Stack item, bool give)
     {
-        var p = new Player(Vector2.Zero, null, null) { Held = new Stack(WorldObjectType.Wheat) };
-        v.OptionsFor(p).First().Do();
-        p.Held = item;
+        v.Join(hut);
+        var p = new Player(Vector2.Zero, null, null) { Held = item };
         v.OptionsFor(p).First(o => o.Label.StartsWith(give ? "GIVE" : "ASSIGN")).Do();
     }
 }

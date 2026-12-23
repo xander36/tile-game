@@ -20,12 +20,19 @@ public interface IActor
 // One thing the actor could do right now. Hold = needs E held down rather than tapped.
 // Tag names what it is for listeners ("CHOP:tree", "BUILD:table", "PICK UP:stick").
 // Progress = swings taken / swings needed for multi-hit work (0/0 when it's a single action).
-public sealed record Option(string Label, bool Hold, Action Do, string Tag = null, int Done = 0, int Need = 0);
+// Do == null: shown dimmed, can't be done yet (Tag then says why, e.g. "NEEDS A FREE HUT").
+public sealed record Option(string Label, bool Hold, Action Do, string Tag = null, int Done = 0, int Need = 0)
+{
+    public bool Off => Do == null;
+}
 
 public static class Interactions
 {
     // True where a body (player, villager) stands: nothing solid may be put there.
     public static Func<int, int, bool> Occupied = (_, _) => false;
+    // Why a structure can't be packed up right now beyond being loaded (set by the game: a hut
+    // someone lives in), or null.
+    public static Func<WorldObject, (int X, int Y), string> Busy = (_, _) => null;
 
     private static bool CanPut(TileMap map, WorldObjectMap objects, int x, int y, WorldObjectType t) =>
         !map.IsSolid(x, y) && objects.HasRoomFor(x, y, t) && !Occupied(x, y);
@@ -37,6 +44,9 @@ public static class Interactions
     // Raised on each swing of multi-hit work, for chips and shakes.
     public static event Action<WorldObjectType, int, int> Hit;
 
+    // Work done with a tool in hand: the actor swings it (Player.Swing ignores empty hands).
+    private static readonly HashSet<string> SwingVerbs = new() { "CHOP", "CUT", "BREAK", "MINE", "HUNT", "TILL", "REAP", "HARVEST", "STRIKE", "GRUB", "CLEAR" };
+
     public static List<Option> For(IActor a, TileMap map, WorldObjectMap objects)
     {
         var opts = Collect(a, map, objects);
@@ -44,8 +54,10 @@ public static class Interactions
         for (int i = 0; i < opts.Count; i++)
         {
             var o = opts[i];
+            if (o.Off) continue;
             var tag = o.Tag ?? o.Label;
-            opts[i] = o with { Tag = tag, Do = () => { o.Do(); Performed?.Invoke(a, tag, at); } };
+            bool swings = SwingVerbs.Contains(o.Label.Split(' ')[0]);
+            opts[i] = o with { Tag = tag, Do = () => { o.Do(); if (swings) (a as Player)?.Swing(); Performed?.Invoke(a, tag, at); } };
         }
         return opts;
     }
@@ -91,10 +103,15 @@ public static class Interactions
             return opts;
         }
 
+        // Holding a kit: build its structure here, when the footprint fits.
+        var plan = BuildSpot(a, map, objects);
+        if (plan is { Why: null } fits) opts.Add(BuildOption(a, map, objects, fits));
+
         foreach (var o in items)
         {
             StationOptions(a, o, map, objects, tx, ty, opts);
             HolderOptions(a, o, map, objects, tx, ty, opts);
+            PackOption(a, o, objects, tx, ty, opts);
         }
         foreach (var rule in GameData.Rules) RuleOption(a, rule, map, objects, tx, ty, items, floor, opts);
 
@@ -109,6 +126,18 @@ public static class Interactions
                 objects.SetFloor(tx, ty, null);
                 a.Held = new Stack(f.Type, (a.Held?.Count ?? 0) + 1);
             }));
+        }
+        // Holding a stack and facing more of the same lying loose: gather it onto the stack.
+        if (held is { } hs && GameData.Info(hs.Type).Stack > 1 && hs.Count < GameData.Info(hs.Type).Stack
+            && items.FirstOrDefault(o => o.Type == hs.Type && o.Info.Pickup == "bare") is { } same)
+        {
+            opts.Add(new Option("STACK", false, () =>
+            {
+                int cap = GameData.Info(hs.Type).Stack, have = Math.Max(1, same.Count);
+                int take = Math.Min(have, cap - a.Held.Value.Count);
+                a.Held = new Stack(hs.Type, a.Held.Value.Count + take);
+                if (take >= have) objects.Remove(tx, ty, same); else same.Count = have - take;
+            }, "STACK:" + GameData.NameOf(hs.Type)));
         }
         if (held == null && items.Count > 0 && WorldObjectMap.CanPickUpBareHanded(items[0].Type) && items[0].Contents.Count == 0)
         {
@@ -127,7 +156,82 @@ public static class Interactions
                     a.Held = null;
                 }));
         }
+        // A kit that won't go up here still says why (after DROP, so E still puts it down).
+        if (plan is { Why: { } why } no)
+            opts.Add(new Option(BuildLabel(no.Type), false, null, why));
         return opts;
+    }
+
+    // ------------------------------------------------------------------ big structures and kits
+
+    // Where holding a kit would put up its structure: Type, the anchor (bottom-left) tile, and
+    // Why it can't go there (null = it fits). The footprint always takes in the faced tile and
+    // reaches away from the actor, centred across the facing when it can be, else shifted to fit.
+    public sealed record BuildPlan(WorldObjectType Type, int X, int Y, string Why);
+
+    public static BuildPlan BuildSpot(IActor a, TileMap map, WorldObjectMap objects)
+    {
+        if (objects == null || a.Held is not { } h || GameData.Info(h.Type).Builds is not { } type) return null;
+        var info = GameData.Info(type);
+        var (tx, ty) = a.FacedTile;
+        var (sx, sy) = Automation.Step(a.Facing);
+        var me = (tx - sx, ty - sy);
+        bool across = sx == 0;                     // facing N/S: the footprint slides left-right
+        // Ties (an even width) go to the footprint reaching right, or up: it grows from where you face.
+        var tries = new List<(int X, int Y, float Off, int Shift)>();
+        for (int ox = 0; ox < info.W; ox++)
+            for (int oy = 0; oy < info.H; oy++)
+            {
+                int ax = tx - ox, ay = ty + oy;
+                if (WorldObjectMap.Tiles(ax, ay, type).Contains(me)) continue;
+                tries.Add((ax, ay, across ? Math.Abs(ox - (info.W - 1) / 2f) : Math.Abs(oy - (info.H - 1) / 2f), ox + oy));
+            }
+        BuildPlan first = null;
+        foreach (var (ax, ay, _, _) in tries.OrderBy(t => t.Off).ThenBy(t => t.Shift))
+        {
+            var plan = new BuildPlan(type, ax, ay, WhyNot(map, objects, ax, ay, type));
+            if (plan.Why == null) return plan;
+            first ??= plan;
+        }
+        return first;
+    }
+
+    private static string WhyNot(TileMap map, WorldObjectMap objects, int ax, int ay, WorldObjectType type)
+    {
+        var info = GameData.Info(type);
+        foreach (var (x, y) in WorldObjectMap.Tiles(ax, ay, type))
+        {
+            if (Occupied(x, y)) return "SOMEONE'S THERE";
+            if (map.IsSolid(x, y) || objects.GetAll(x, y).Count > 0 || objects.Floor(x, y) is { } f && (f.Info.Lays || f.Info.Field))
+                return $"NEEDS {info.W}x{info.H} CLEAR";
+        }
+        if (info.Needs == "water" && !WorldObjectMap.Around(ax, ay, type).Any(p => IsWater(map, p.X, p.Y)))
+            return "NEEDS WATER BESIDE IT";
+        return null;
+    }
+
+    private static string BuildLabel(WorldObjectType t) => (GameData.Info(t).Kit is { } k ? GameData.Info(k).BuildVerb : "BUILD") + " " + GameData.Display(t);
+
+    private static Option BuildOption(IActor a, TileMap map, WorldObjectMap objects, BuildPlan p) =>
+        new(BuildLabel(p.Type), true, () =>
+        {
+            // Grass and stubble under it are flattened; it goes up facing the way you faced.
+            foreach (var (x, y) in WorldObjectMap.Tiles(p.X, p.Y, p.Type))
+                if (objects.Floor(x, y) is { } f && f.Info.Natural) objects.SetFloor(x, y, null);
+            objects.TryPlace(p.X, p.Y, new WorldObject(p.Type) { Dir = a.Facing, Hop = WorldObject.HopTime });
+            a.Held = null;
+            Spawned?.Invoke(p.Type, 1, p.X, p.Y);
+        }, $"{GameData.Info(GameData.Info(p.Type).Kit ?? p.Type).BuildVerb}:{GameData.NameOf(p.Type)}");
+
+    // A big structure folds back into its kit, held E with empty hands, once nothing's left in it
+    // (water poured into a vat just spills).
+    private static void PackOption(IActor a, WorldObject o, WorldObjectMap objects, int tx, int ty, List<Option> opts)
+    {
+        if (o.Info.Kit is not { } kit || a.Held != null) return;
+        var at = objects.AnchorOf(o) ?? (tx, ty);
+        string why = Busy(o, at) ?? (o.Contents.Any(c => c.Type != WorldObjectType.Water) ? "EMPTY IT FIRST" : null);
+        if (why != null) { opts.Add(new Option("PACK UP", false, null, why)); return; }
+        opts.Add(new Option("PACK UP", true, () => { objects.Remove(tx, ty, o); a.Held = new Stack(kit); }, "PACK UP:" + GameData.NameOf(o.Type)));
     }
 
     // ------------------------------------------------------------------ stations
@@ -150,6 +254,13 @@ public static class Interactions
         var list = GameData.Stations[o.Info.Station];
         if (a.Held is { } h)
         {
+            // A full jug or skin pours its water in and stays in your hand, emptier.
+            if (GameData.Info(h.Type).Gives is { } gives && Need(o, rec, gives) > 0)
+                opts.Add(new Option($"POUR {GameData.Display(gives)}", false, () =>
+                {
+                    a.Held = Emptier(h);
+                    Receive(o, gives, 1, map, objects, tx, ty);
+                }, "POUR:" + GameData.NameOf(gives)));
             if (Need(o, rec, h.Type) > 0)
                 opts.Add(new Option($"DEPOSIT {GameData.Display(h.Type)}", false, () =>
                 {
@@ -175,12 +286,17 @@ public static class Interactions
             if (list.Count > 1)
                 opts.Add(new Option($"SWITCH TO {list[(o.RecipeIndex + 1) % list.Count].Name}", false,
                     () => o.RecipeIndex = (o.RecipeIndex + 1) % list.Count));
+            if (list.Count > 2)
+            {
+                int back = (o.RecipeIndex % list.Count + list.Count - 1) % list.Count;
+                opts.Add(new Option($"BACK TO {list[back].Name}", false, () => o.RecipeIndex = back));
+            }
             if (o.Info.Pickup == "hold_when_empty")
                 opts.Add(new Option("LIFT", true, () => { objects.Remove(tx, ty, o); a.Held = new Stack(o.Type, 1); }));
         }
-        else
+        else if (o.Contents.LastOrDefault(c => GameData.Info(c.Type).Gives == null && c.Type != WorldObjectType.Water) is { Count: > 0 } last)
         {
-            var last = o.Contents[^1];
+            // Water poured in stays in (it isn't a thing to carry); anything else comes back out.
             int take = Math.Min(last.Count, GameData.Info(last.Type).Stack);
             opts.Add(new Option($"TAKE {GameData.Display(last.Type)}", false, () =>
             {
@@ -188,6 +304,14 @@ public static class Interactions
                 a.Held = new Stack(last.Type, take);
             }));
         }
+    }
+
+    // One use taken from a container stack: a skin of 3 becomes 2; the last use leaves it empty.
+    public static Stack? Emptier(Stack h)
+    {
+        var info = GameData.Info(h.Type);
+        if (h.Count > 1) return new Stack(h.Type, h.Count - 1);
+        return info.Emptied is { } e ? new Stack(e) : null;
     }
 
     // Uses up one batch of inputs and puts the output next to the station.
@@ -205,7 +329,7 @@ public static class Interactions
         {
             var rec = CurrentRecipe(o);
             if (rec == null || rec.Powered <= 0) continue;
-            if (!Complete(o, rec) || !Powered(objects, x, y)) { o.Timer = 0; continue; }
+            if (!Complete(o, rec) || !Powered(objects, x, y, o.Type)) { o.Timer = 0; continue; }
             o.Timer += dt;
             if (o.Timer < rec.Powered) continue;
             o.Timer = 0;
@@ -213,11 +337,17 @@ public static class Interactions
         }
     }
 
-    public static bool Powered(WorldObjectMap objects, int x, int y)
+    // Beside a working power source, or beside a shaft that carries power from one. (x, y) is the
+    // machine's anchor; anywhere along a big machine's sides counts.
+    public static bool Powered(WorldObjectMap objects, int x, int y, WorldObjectType? type = null)
     {
-        foreach (var (dx, dy) in Neighbours)
-            foreach (var n in objects.GetAll(x + dx, y + dy))
-                if (n.Info.Power > 0) return true;
+        var self = type is { } t ? objects.GetAll(x, y).FirstOrDefault(o => o.Type == t) : null;
+        foreach (var (nx, ny) in type is { } tt ? WorldObjectMap.Around(x, y, tt) : Neighbours.Select(d => (x + d.Item1, y + d.Item2)))
+        {
+            if (Networks.LiveShafts.Contains((nx, ny))) return true;
+            foreach (var n in objects.GetAll(nx, ny))
+                if (n != self && Networks.IsSource(n)) return true;
+        }
         return false;
     }
 
@@ -246,6 +376,7 @@ public static class Interactions
     private static bool CanLoad(WorldObject o, Stack h)
     {
         var info = o.Info;
+        if (info.Fuel is { } fuel && h.Type != fuel) return false;      // an engine takes only its fuel
         int cap = info.Bay > 0 ? info.Bay : GameData.Info(h.Type).Stack;
         // One bay per material (the shed keeps its stock sorted), each up to its cap.
         foreach (var s in o.Contents)
@@ -273,7 +404,9 @@ public static class Interactions
             }));
         }
         if (info.Hitch)
-            opts.Add(new Option("HITCH", true, () => { objects.Remove(tx, ty, o); a.Hitched = o; }));
+            opts.Add(new Option(info.Light ? "LEAD" : "HITCH", true, () => { objects.Remove(tx, ty, o); a.Hitched = o; }));
+        if (o.Contents.Count == 0 && info.Pickup == "hold_when_empty")
+            opts.Add(new Option("LIFT", true, () => { objects.Remove(tx, ty, o); a.Held = new Stack(o.Type, 1); }));
     }
 
     // ------------------------------------------------------------------ rules table
@@ -326,6 +459,8 @@ public static class Interactions
         else return;
 
         if (rule.Cost > 0 && (held == null || held.Value.Count < rule.Cost)) return;
+        // Refilling something already full does nothing: don't offer it.
+        if (rule.HeldCount > 1 && held is { } full && rule.HeldAfter == GameData.NameOf(full.Type) && full.Count >= rule.HeldCount) return;
 
         var tgt = target;
         bool tgtFloor = targetIsFloor;
@@ -352,9 +487,10 @@ public static class Interactions
         var heldBefore = a.Held;
 
         if (rule.Cost > 0)
-            a.Held = heldBefore.Value.Count - rule.Cost > 0 ? new Stack(heldBefore.Value.Type, heldBefore.Value.Count - rule.Cost) : null;
+            a.Held = heldBefore.Value.Count - rule.Cost > 0 ? new Stack(heldBefore.Value.Type, heldBefore.Value.Count - rule.Cost)
+                   : GameData.Info(heldBefore.Value.Type).Emptied is { } emptied ? new Stack(emptied) : null;
         else if (rule.HeldChanges)
-            a.Held = rule.HeldAfter == null ? null : new Stack(GameData.Parse(rule.HeldAfter));
+            a.Held = rule.HeldAfter == null ? null : new Stack(GameData.Parse(rule.HeldAfter), rule.HeldCount);
 
         if (rule.TargetChanges)
         {
@@ -399,6 +535,8 @@ public static class Interactions
     // ------------------------------------------------------------------ helpers
 
     private static readonly (int, int)[] Neighbours = { (0, 1), (1, 0), (0, -1), (-1, 0) };
+    // The next ring out (diagonals, then two away), tried for a bare tile before doubling up.
+    private static readonly (int, int)[] Ring2 = { (1, 1), (-1, 1), (1, -1), (-1, -1), (0, 2), (2, 0), (0, -2), (-2, 0) };
 
     // A neighbour whose belt runs away from (x, y): outputs go there first, so a station feeds a belt.
     private static bool LeadsAway(WorldObjectMap objects, int x, int y, (int, int) d)
@@ -420,16 +558,29 @@ public static class Interactions
         var info = GameData.Info(type);
         int pieces = info.Stack > 1 ? 1 : count;
         int each = info.Stack > 1 ? count : 0;
+        // Out of a big structure: anywhere along its sides, a belt leading away first.
+        List<(int, int)> bigCells = null;
+        if (objects.GetAll(tx, ty).FirstOrDefault(o => o.Info.IsBig) is { } big && objects.AnchorOf(big) is { } an)
+        {
+            var foot = WorldObjectMap.Tiles(an.X, an.Y, big.Type).ToHashSet();
+            var ring = WorldObjectMap.Around(an.X, an.Y, big.Type).ToList();
+            bool Away((int X, int Y) c) => objects.Floor(c.X, c.Y) is { } f && f.Info.Moves > 0
+                && !foot.Contains((c.X + Automation.Step(f.Dir).Item1, c.Y + Automation.Step(f.Dir).Item2));
+            bigCells = ring.OrderByDescending(Away).ThenBy(c => Math.Abs(c.X - tx) + Math.Abs(c.Y - ty))
+                .Concat(ring.SelectMany(c => Neighbours.Select(d => (c.X + d.Item1, c.Y + d.Item2))).Where(c => !foot.Contains(c)))
+                .Distinct().Select(c => (c.Item1 - tx, c.Item2 - ty)).ToList();
+        }
         for (int p = 0; p < pieces; p++)
         {
             // A felled tree falls away from whoever felled it; station output prefers a belt
             // leading away; otherwise the first clear side.
             var order = Neighbours.OrderByDescending(d => LeadsAway(objects, tx, ty, d))
                 .ThenByDescending(d => away is { } ad && Automation.Step(ad) == d)
-                .ThenBy(d => away is { } ad2 && Automation.Step(ad2) == (-d.Item1, -d.Item2));
+                .ThenBy(d => away is { } ad2 && Automation.Step(ad2) == (-d.Item1, -d.Item2))
+                .Concat(Ring2);
             // Pass 0 wants a bare tile (one thing per tile reads cleanly); pass 1 takes any room left.
             bool placed = false;
-            var cells = order.Prepend((0, 0)).ToList();
+            var cells = bigCells ?? order.Prepend((0, 0)).ToList();
             for (int pass = 0; pass < 2 && !placed; pass++)
             foreach (var (dx, dy) in cells)
             {

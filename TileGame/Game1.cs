@@ -74,6 +74,15 @@ public class Game1 : Game
     // NP_POSES=path draws the player in every carry case, facing and walk frame, saves the sheet
     // and exits (checked by tools/check_poses.py: each case must be one connected shape).
     private readonly string _posesPath = Environment.GetEnvironmentVariable("NP_POSES");
+
+    // The overworld: a generated world (World/WorldGen.cs) unless NP_WORLD=map, or a demo, script
+    // or the sim needs the hand-made test map (NP_WORLD=gen still generates one for a script). NP_SEED=n fixes the seed; F5 makes a new world.
+    // NP_WORLDMAP=out.png renders the whole overworld to one image and exits.
+    private int? _worldSeed;
+    private GeneratedWorld _world;
+    private readonly string _worldMapPath = Environment.GetEnvironmentVariable("NP_WORLDMAP");
+    private int ViewW => _worldMapPath != null ? 4096 : WindowW / (int)Scale;
+    private int ViewH => _worldMapPath != null ? 4096 : WindowH / (int)Scale;
     private ArtStyle _style = Environment.GetEnvironmentVariable("NP_STYLE") == "blend" ? ArtStyle.Blend : ArtStyle.Arc;
     private int _paintMaterial = 1;   // index into QuarterTerrain.Materials + 1; keys 1-4 pick it
     private double _time;
@@ -87,7 +96,14 @@ public class Game1 : Game
 
     // NP_SCRIPT=path plays inputs from a file (see Core/InputScript.cs); NP_RECORD=out.mp4 records
     // every frame at a fixed 1/60 s step. Both are dev tools for checking visuals.
-    private readonly InputScript _script = Environment.GetEnvironmentVariable("NP_SCRIPT") is { Length: > 0 } sp ? new InputScript(sp) : null;
+    // NP_SCRIPT=scratch plays Dev/FromScratch.cs instead: a village built from a bare world.
+    private InputScript _script = Environment.GetEnvironmentVariable("NP_SCRIPT") is { Length: > 0 } sp && sp != "scratch" ? new InputScript(sp) : null;
+    // NP_RECORD_EVERY=n keeps one frame in n (a time-lapse at n times speed); NP_FAST=1 runs the
+    // same fixed steps with no recording and few draws, to check a long script quickly.
+    private readonly int _recordEvery = int.TryParse(Environment.GetEnvironmentVariable("NP_RECORD_EVERY"), out var re) && re > 1 ? re : 1;
+    private readonly bool _fast = Environment.GetEnvironmentVariable("NP_FAST") == "1";
+    private bool FixedSteps => !string.IsNullOrEmpty(_recordPath) || _fast;
+    private long _updateNo;
     private readonly string _recordPath = Environment.GetEnvironmentVariable("NP_RECORD");
     private FrameRecorder _recorder;
     private double _fixedTotal;
@@ -113,7 +129,7 @@ public class Game1 : Game
         Content.RootDirectory = "Content";
         Window.Title = "No Pockets";
         IsMouseVisible = true;
-        if (!string.IsNullOrEmpty(_recordPath))
+        if (FixedSteps)
         {
             IsFixedTimeStep = false;          // one update per drawn frame; Update fakes a 1/60 s step
             _graphics.SynchronizeWithVerticalRetrace = false;
@@ -150,7 +166,7 @@ public class Game1 : Game
         {
             var dir = style == ArtStyle.Arc ? "terrain/arc/" : "terrain/blend/";
             _terrainSheets[style] = Array.ConvertAll(QuarterTerrain.Materials, m => Content.Load<Texture2D>(dir + m.Name.ToLowerInvariant()));
-            _groundSheets[style] = Content.Load<Texture2D>(style == ArtStyle.Arc ? "overworld_tiles" : dir + "overworld_tiles");   // ARC = the original sheet
+            _groundSheets[style] = Content.Load<Texture2D>(dir + "overworld_tiles");   // ARC = the original sheet plus the rock cells
         }
 
         // Blend art exists for every type that has a drawn sprite (tools/object_art.py, tech_art.py).
@@ -204,13 +220,25 @@ public class Game1 : Game
 
         _hud = new Hud(GraphicsDevice, _heartFullSheet, _heartEmptySheet, _fontSheet);
 
+        var worldEnv = Environment.GetEnvironmentVariable("NP_WORLD");
+        bool testMap = worldEnv == "map" || (worldEnv != "gen"
+            && new[] { "NP_DEMO", "NP_SCRIPT", "NP_SIM" }.Any(v => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(v))));
+        if (!testMap)
+            _worldSeed = int.TryParse(Environment.GetEnvironmentVariable("NP_SEED"), out var seed) ? seed : Environment.TickCount & 0xFFFF;
+
         _scenes[Scene.Dungeon]   = LoadScene(Scene.Dungeon);
         _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
 
         _player = new Player(_scenes[_currentScene].Spawn, _playerSheet, _playerLiftingSheet);
+        if (Environment.GetEnvironmentVariable("NP_SCRIPT") == "scratch")
+        {
+            _currentScene = Scene.Overworld;
+            _script = new InputScript(new Dev.FromScratch(() => _scenes[Scene.Overworld], _player, () => _time).Run());
+        }
         if (_script != null)
         {
             _script.CurrentLabel = () => _player.Current?.Label;
+            _script.CurrentHold = () => _player.Current?.Hold == true;
             _script.Facing = () => _player.Facing switch { Direction.North => 'N', Direction.South => 'S', Direction.East => 'E', _ => 'W' };
             _script.Describe = () =>
             {
@@ -240,10 +268,17 @@ public class Game1 : Game
             };
         }
         Interactions.Hit += (t, x, y) => _effects.Swing(t, x, y);
+        Sfx.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Content", "sounds"));
+        if (_recordPath != null) Sfx.RecordClock = () => (_recorder?.Frames ?? 0) / (double)FrameRecorder.Fps;
+        Interactions.Performed += PlaySoundFor;
         Interactions.Spawned += (t, n, x, y) => _effects.Gained(t, n, x, y);
-        _goals.Completed += g => { _toast = "DONE: " + g.Title; _toastTime = 2.4f; };
+        _goals.Completed += g => { _toast = "DONE: " + g.Title; _toastTime = 2.4f; Sfx.Play("goal"); };
         Entity.Bodies = () => _scenes[_currentScene].Villagers.Cast<Entity>().Append(_player);
         Interactions.Occupied = (x, y) => Entity.BodyAt(x, y);
+        // Nobody's home packed up from under them.
+        Interactions.Busy = (o, at) => o.Type == WorldObjectType.Hut
+            && _scenes[_currentScene].Villagers.Any(v => v.Hut == new Point(at.X, at.Y)) ? "SOMEONE LIVES HERE" : null;
+        WorldObjectMap.WaterAt = (x, y) => Interactions.IsWater(_scenes[_currentScene].Map, x, y);
         // Facing a villager, the player can recruit or assign it; those options come first.
         _player.CreatureOptions = p =>
         {
@@ -265,6 +300,10 @@ public class Game1 : Game
             _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
         }
 
+        Automation.RegisterSpawners(_scenes[Scene.Overworld].Objects);
+        Automation.PlayerHeld = () => _player.HeldType;
+        Automation.PlayerTile = () => new Point((int)MathF.Round(_player.Position.X / TileMap.TileSize), (int)MathF.Round(_player.Position.Y / TileMap.TileSize));
+
         var warp = Environment.GetEnvironmentVariable("NP_WARP")?.Split(',');
         if (warp is { Length: 2 } && int.TryParse(warp[0], out var wx) && int.TryParse(warp[1], out var wy))
         {
@@ -282,6 +321,22 @@ public class Game1 : Game
         var spawnEnemies = scene == Scene.Dungeon;
 
         var (map, spawn, enemySpawns, objectSpawns) = MapLoader.Load(directory, defs);
+        if (scene == Scene.Overworld && _worldSeed is { } ws)
+        {
+            if (_world?.Seed != ws)
+            {
+                _world = WorldGen.Generate(ws);
+                Console.WriteLine($"world {ws} (try {_world.Attempt + 1}): " + string.Join("; ", _world.Notes));
+                // NP_WORLDTXT=dir saves it as map text (layer0.txt, layer1.txt), to keep or hand-edit.
+                if (Environment.GetEnvironmentVariable("NP_WORLDTXT") is { Length: > 0 } wdir)
+                {
+                    System.IO.Directory.CreateDirectory(wdir);
+                    System.IO.File.WriteAllLines(System.IO.Path.Combine(wdir, "layer0.txt"), _world.Layer0);
+                    System.IO.File.WriteAllLines(System.IO.Path.Combine(wdir, "layer1.txt"), _world.Layer1);
+                }
+            }
+            (map, spawn, enemySpawns, objectSpawns) = MapLoader.Load(_world.Layer0, _world.Layer1, defs);
+        }
 
         var objects = new WorldObjectMap();
         foreach (var spawnObj in objectSpawns)
@@ -311,6 +366,55 @@ public class Game1 : Game
         return new SceneState { Map = map, TileSheet = tileSheet, Objects = objects, Enemies = enemies, Villagers = villagers, Spawn = spawn };
     }
 
+    // A new generated overworld: the player starts over at its clearing (villagers stay behind).
+    private void NewWorld(int seed)
+    {
+        _worldSeed = seed;
+        _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
+        Automation.RegisterSpawners(_scenes[Scene.Overworld].Objects);
+        _currentScene = Scene.Overworld;
+        _player.Held = null;
+        _player.WarpTo(_scenes[Scene.Overworld].Spawn);
+        _player.SetSpawn(_scenes[Scene.Overworld].Spawn);
+        _toast = $"WORLD {seed}"; _toastTime = 2f;
+    }
+
+    // ------------------------------------------------------------------ sound
+
+    private int _lastHealth = int.MaxValue;
+
+    // What a finished action sounds like, by its verb (and for tool work, what it struck). The
+    // player is heard at full volume; villagers fade out over ten tiles, panned to their side.
+    private void PlaySoundFor(IActor a, string tag, (int X, int Y) at)
+    {
+        float dx = at.X * TileMap.TileSize - _player.Position.X, dy = at.Y * TileMap.TileSize - _player.Position.Y;
+        float vol = a == _player ? 1f : Math.Clamp(1f - MathF.Sqrt(dx * dx + dy * dy) / (10f * TileMap.TileSize), 0f, 0.7f);
+        if (vol <= 0f) return;
+        float pan = Math.Clamp(dx / (8f * TileMap.TileSize), -1f, 1f);
+        if (tag.StartsWith("SWING:")) tag = tag[6..];
+        int c = tag.IndexOf(':');
+        string verb = (c < 0 ? tag : tag[..c]).Split(' ')[0], target = c < 0 ? "" : tag[(c + 1)..];
+        bool tool = a.Held is { } h && GameData.Info(h.Type).Art == "tool";
+        void P(string e) => Sfx.Play(e, vol, pan);
+        switch (verb)
+        {
+            case "CHOP" or "CLEAR" or "GRUB": if (tool) P("swing"); P("hit_wood"); break;
+            case "BREAK" or "MINE": if (tool) P("swing"); P("hit_stone"); break;
+            case "HUNT": P("swing"); P("hit_soft"); P("beast"); break;
+            case "CUT" or "REAP" or "TILL": P("swing"); P("hit_soft"); break;
+            case "HARVEST": if (tool) P("swing"); P(tool ? "hit_soft" : "pickup"); break;
+            case "STRIKE": P("swing"); P("strike"); break;
+            case "PLANT": P("hit_soft"); break;
+            case "PICK" or "LIFT" or "TAKE" or "UNLOAD" or "STACK": P("pickup"); break;
+            case "DROP" or "PUT" or "DEPOSIT" or "LOAD" or "SET": P("drop"); break;
+            case "COMBINE" or "TWIST" or "SWITCH": P("combine"); break;
+            case "BUILD" or "PITCH" or "LAY" or "PACK": P("build"); break;
+            case "FILL" or "POUR" or "WATER": P("water"); break;
+            case "EAT": P("eat"); break;
+            case "GIVE" or "ASSIGN" or "OFFER" or "HALTER" or "LEAD" or "UNHITCH" or "HITCH": P("talk"); break;
+        }
+    }
+
     private static WorldObject MakeWorldObject(char type) => type switch
     {
         'T' => new WorldObject(WorldObjectType.Tree,  isNatural: true),
@@ -324,17 +428,24 @@ public class Game1 : Game
         'C' => new WorldObject(WorldObjectType.CopperVein, isNatural: true),
         'N' => new WorldObject(WorldObjectType.TinVein, isNatural: true),
         'K' => new WorldObject(WorldObjectType.WildGrain, isNatural: true),    // wild grain in the meadow
+        'A' => new WorldObject(WorldObjectType.CoalSeam, isNatural: true),
+        'I' => new WorldObject(WorldObjectType.IronVein, isNatural: true),
+        'H' => new WorldObject(WorldObjectType.Beast, isNatural: true),        // the one animal: haltered for packs, hunted for hide and meat
+        'Q' => new WorldObject(WorldObjectType.Rockfall, isNatural: true),     // a pass choked with rock: a hammer breaks it
+        'Z' => new WorldObject(WorldObjectType.Thicket, isNatural: true),      // a pass choked with brush: an axe clears it
         _   => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
     protected override void Update(GameTime gameTime)
     {
         if (Keyboard.GetState().IsKeyDown(Keys.Escape)) Exit();
-        if (!string.IsNullOrEmpty(_recordPath))
+        if (FixedSteps)
         {
             var step = TimeSpan.FromSeconds(1.0 / FrameRecorder.Fps);
             _fixedTotal += step.TotalSeconds;
             gameTime = new GameTime(TimeSpan.FromSeconds(_fixedTotal), step);
+            _updateNo++;
+            if (_fast ? _updateNo % 60 != 0 : _updateNo % _recordEvery != 0) SuppressDraw();
         }
 
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
@@ -350,6 +461,9 @@ public class Game1 : Game
             if (_script.Finished && (_scriptTail -= dt) <= 0) Exit();
         }
         _time += dt;
+        Sfx.Tick(_time);
+        if (_player.Health < _lastHealth && !_player.IsDead) Sfx.Play("hurt");
+        _lastHealth = _player.Health;
         _effects.Update(dt);
         if (_toastTime > 0 && (_toastTime -= dt) <= 0) _toast = null;
         var scene = _scenes[_currentScene];
@@ -369,6 +483,7 @@ public class Game1 : Game
             _input.Update(IsActive, scripted);
 
             if (_input.JustPressed(Keys.F1)) _devInfo = !_devInfo;
+            if (_input.JustPressed(Keys.F5) && _worldSeed != null) NewWorld(_worldSeed.Value + 1);
             if (_input.JustPressed(Keys.F2))
                 _style = _style == ArtStyle.Arc ? ArtStyle.Blend : ArtStyle.Arc;
             UpdateTerrainPainting(scene);
@@ -389,6 +504,7 @@ public class Game1 : Game
                 enemy.Update(_player, scene.Map, gameTime, scene.Objects);
             foreach (var v in scene.Villagers)
                 v.Think(scene.Map, scene.Objects, _player, gameTime);
+            UpdateArrivals(scene, dt);
             _goals.Update(_player, scene.Objects, dt);
             if (GfxCheck.Frame % 30 == 0) GfxCheck.CheckCrowding(scene.Objects);
             if (GfxCheck.Frame == 1) GfxCheck.CheckMap(scene.Map.Terrain, scene.Objects);
@@ -400,6 +516,21 @@ public class Game1 : Game
         }
 
         base.Update(gameTime);
+    }
+
+    // A free hut draws a wanderer: a few seconds after one stands empty (and no wanderer is about),
+    // somebody walks in from the edge of the map and makes for it.
+    private float _arrivalClock;
+    private const float ArrivalDelay = 6f;
+
+    private void UpdateArrivals(SceneState scene, float dt)
+    {
+        if (_currentScene != Scene.Overworld || (_arrivalClock += dt) < ArrivalDelay) return;
+        var me = new Point((int)MathF.Round(_player.Position.X / TileMap.TileSize), (int)MathF.Round(_player.Position.Y / TileMap.TileSize));
+        if (Villager.Arrival(scene.Map, scene.Objects, scene.Villagers, me) is not { } at) { _arrivalClock = 0; return; }
+        _arrivalClock = 0;
+        scene.Villagers.Add(new Villager(new Vector2(at.X * TileMap.TileSize, at.Y * TileMap.TileSize), _playerSheet, _playerLiftingSheet) { Look = _villagerLook });
+        _toast = "A WANDERER IS COMING"; _toastTime = 2.4f; Sfx.Play("talk");
     }
 
     // Dev tool while the terrain art is being judged: 1-4 pick a material, left mouse paints it,
@@ -437,6 +568,12 @@ public class Game1 : Game
     protected override void Draw(GameTime gameTime)
     {
         _player.Look = _looks[_style];
+        if (_worldMapPath != null)
+        {
+            SaveWorldMap(_worldMapPath);
+            Exit();
+            return;
+        }
         if (_posesPath != null)
         {
             SavePoseSheet(_posesPath);
@@ -453,11 +590,12 @@ public class Game1 : Game
             transformMatrix: _camera.GetTransform(Scale));
 
         var groundSheet = _currentScene == Scene.Overworld ? _groundSheets[_style] : _dungeonSheets[_style];
-        scene.Map.Draw(_spriteBatch, groundSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale,
-            _terrainSheets[_style], _time);
-        scene.Objects.DrawFloor(_spriteBatch, _objectSprites[_style], _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale, (float)_time);
-        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
+        scene.Map.Draw(_spriteBatch, groundSheet, _camera.Position, ViewW, ViewH,
+            _terrainSheets[_style], _time, _hud.Pixel);
+        scene.Objects.DrawFloor(_spriteBatch, _objectSprites[_style], _camera.Position, ViewW, ViewH, (float)_time);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], _camera.Position, ViewW, ViewH);
 
+        DrawBuildGhost(scene);
         DrawYSorted(scene);
         DrawTargetBracket(scene);
         _effects.DrawChips(_spriteBatch, _hud.Pixel);
@@ -470,7 +608,7 @@ public class Game1 : Game
         Vector2 ToScreen(Vector2 world) => (world - _camera.Position) * Scale;
         var frame = new HudFrame
         {
-            Player = _player, Objects = scene.Objects, Sprites = sprites, ScreenW = WindowW, ScreenH = WindowH,
+            Player = _player, Objects = scene.Objects, Map = scene.Map, Sprites = sprites, ScreenW = WindowW, ScreenH = WindowH,
             HeadAnchor = ToScreen(_player.Position + new Vector2(TileMap.TileSize / 2f, -_player.HeadroomAbove(sprites) - 1)),
             FeetAnchor = ToScreen(_player.Position + new Vector2(TileMap.TileSize / 2f, TileMap.TileSize)),
             Goal = _demoMode ? null : _goals.Current, GoalIndex = _goals.Index, GoalCount = Goals.All.Length,
@@ -478,7 +616,7 @@ public class Game1 : Game
             Caption = _script?.Caption,
             Hint = _player.Current == null ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
             Dead = _player.IsDead, DeathAlpha = Math.Min(1f, _deathTimer / 0.3f),
-            DevLine = _devInfo ? $"F2 STYLE {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}  1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
+            DevLine = _devInfo ? (_worldSeed is { } sd ? $"WORLD {sd}  F5 NEW  " : "") + $"F2 STYLE {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}  1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
         };
         // Tags only for villagers near you, so a busy village doesn't bury the screen in labels.
         foreach (var v in scene.Villagers)
@@ -510,6 +648,30 @@ public class Game1 : Game
         else if (_shotPath != null && --_shotFrames <= 0) { SaveScreenshot(_shotPath); Exit(); }
     }
 
+    // The whole overworld at 1x, as it's drawn in play (ground, floor cover, objects), no UI.
+    private void SaveWorldMap(string path)
+    {
+        var scene = _scenes[Scene.Overworld];
+        var size = MapPixelSize(scene);
+        var keep = _camera.Position;
+        _camera.Position = Vector2.Zero;
+        using var rt = new RenderTarget2D(GraphicsDevice, (int)size.X, (int)size.Y);
+        GraphicsDevice.SetRenderTarget(rt);
+        GraphicsDevice.Clear(Color.Black);
+        _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
+        scene.Map.Draw(_spriteBatch, _groundSheets[_style], Vector2.Zero, ViewW, ViewH, _terrainSheets[_style], 0, _hud.Pixel);
+        scene.Objects.DrawFloor(_spriteBatch, _objectSprites[_style], Vector2.Zero, ViewW, ViewH, 0f);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], Vector2.Zero, ViewW, ViewH);
+        var cur = _currentScene; _currentScene = Scene.Overworld;
+        DrawYSorted(scene);
+        _currentScene = cur;
+        _spriteBatch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        _camera.Position = keep;
+        using var fs = System.IO.File.Create(path);
+        rt.SaveAsPng(fs, rt.Width, rt.Height);
+    }
+
     private void SavePoseSheet(string path)
     {
         var held = new WorldObjectType?[] { null, WorldObjectType.Stick, WorldObjectType.CrudeAxe, WorldObjectType.Flint,
@@ -518,16 +680,19 @@ public class Game1 : Game
             WorldObjectType.CopperIngot, WorldObjectType.Kiln, WorldObjectType.Minecart };
         var facings = new[] { Direction.South, Direction.East, Direction.West, Direction.North };
         var steps = new[] { 0, 1, 3 };                 // stand, step A, step B in a 0,1,0,2 cycle
+        const int swings = 3;                          // then the three frames of a tool swing
+        int per = steps.Length + swings;
         const int cw = 48, ch = 64;
-        using var rt = new RenderTarget2D(GraphicsDevice, facings.Length * steps.Length * cw, held.Length * ch);
+        using var rt = new RenderTarget2D(GraphicsDevice, facings.Length * per * cw, held.Length * ch);
         GraphicsDevice.SetRenderTarget(rt);
         GraphicsDevice.Clear(Color.Transparent);
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
         for (int r = 0; r < held.Length; r++)
-            for (int c = 0; c < facings.Length * steps.Length; c++)
+            for (int c = 0; c < facings.Length * per; c++)
             {
+                int k = c % per;
                 _player.WarpTo(new Vector2(c * cw + 16, r * ch + 32));
-                _player.SetPreviewPose(facings[c / steps.Length], steps[c % steps.Length], held[r]);
+                _player.SetPreviewPose(facings[c / per], k < steps.Length ? steps[k] : 0, held[r], k < steps.Length ? -1 : k - steps.Length);
                 _player.Draw(_spriteBatch, _objectSprites[_style]);
             }
         _spriteBatch.End();
@@ -538,18 +703,51 @@ public class Game1 : Game
 
     // Corner brackets on the tile E would act on, so it's never a guess which thing you'll hit.
     // Warm for hold actions, white otherwise.
+    // A big thing's brackets go round all of it.
     private void DrawTargetBracket(SceneState scene)
     {
-        if (_player.Current is not { } opt || _player.IsDead) return;
+        if (_player.IsDead) return;
+        int n = TileMap.TileSize;
+        if (Interactions.BuildSpot(_player, scene.Map, scene.Objects) is { } plan)
+        {
+            Brackets(Footprint(plan.X, plan.Y, plan.Type), (plan.Why == null ? new Color(236, 196, 104) : new Color(220, 110, 90)) * 0.9f);
+            if (plan.Why == null) return;
+        }
+        if (_player.Current is not { } opt) return;
         var (tx, ty) = _player.FacedTile;
-        int x = tx * TileMap.TileSize, y = ty * TileMap.TileSize, n = TileMap.TileSize;
-        var c = (opt.Hold ? new Color(236, 196, 104) : Color.White) * 0.85f;
+        var rect = new Rectangle(tx * n, ty * n, n, n);
+        if (scene.Objects.GetAll(tx, ty).FirstOrDefault(o => o.Info.IsBig) is { } big && scene.Objects.AnchorOf(big) is { } a)
+            rect = Footprint(a.X, a.Y, big.Type);
+        Brackets(rect, (opt.Hold ? new Color(236, 196, 104) : Color.White) * 0.85f);
+    }
+
+    private static Rectangle Footprint(int ax, int ay, WorldObjectType t)
+    {
+        var i = GameData.Info(t);
+        int n = TileMap.TileSize;
+        return new Rectangle(ax * n, (ay - i.H + 1) * n, i.W * n, i.H * n);
+    }
+
+    private void Brackets(Rectangle r, Color c)
+    {
         var px = _hud.Pixel;
-        foreach (var (cx, cy, sx, sy) in new[] { (x, y, 1, 1), (x + n - 1, y, -1, 1), (x, y + n - 1, 1, -1), (x + n - 1, y + n - 1, -1, -1) })
+        foreach (var (cx, cy, sx, sy) in new[] { (r.X, r.Y, 1, 1), (r.Right - 1, r.Y, -1, 1), (r.X, r.Bottom - 1, 1, -1), (r.Right - 1, r.Bottom - 1, -1, -1) })
         {
             _spriteBatch.Draw(px, new Rectangle(sx > 0 ? cx : cx - 2, cy, 3, 1), c);
             _spriteBatch.Draw(px, new Rectangle(cx, sy > 0 ? cy : cy - 2, 1, 3), c);
         }
+    }
+
+    // Holding a kit: where it would go up, shown on the ground before you commit -- the structure
+    // itself, see-through, on a tint that's warm when it fits and red when it doesn't.
+    private void DrawBuildGhost(SceneState scene)
+    {
+        if (_player.IsDead || Interactions.BuildSpot(_player, scene.Map, scene.Objects) is not { } plan) return;
+        var r = Footprint(plan.X, plan.Y, plan.Type);
+        bool ok = plan.Why == null;
+        _spriteBatch.Draw(_hud.Pixel, r, (ok ? new Color(236, 196, 104) : new Color(200, 70, 50)) * 0.22f);
+        if (!ok || !_objectSprites[_style].TryGetValue(plan.Type, out var tex)) return;
+        _spriteBatch.Draw(tex, new Rectangle(r.X + (r.Width - tex.Width) / 2, r.Bottom - tex.Height, tex.Width, tex.Height), Color.White * 0.45f);
     }
 
     private static Vector2 Direction2(Direction d) => d switch
@@ -589,7 +787,7 @@ public class Game1 : Game
             .Select(b => (Rect: new Rectangle((int)b.Position.X + 3, (int)b.Position.Y - 6, 10, 20), Sort: b.Position.Y + TileMap.TileSize, IsPlayer: b == _player))
             .ToList();
 
-        foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, WindowW / (int)Scale, WindowH / (int)Scale))
+        foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, ViewW, ViewH))
         {
             Texture2D texture;
             if (_styleVariants[_style].TryGetValue(obj.Type, out var variants))
@@ -605,8 +803,9 @@ public class Game1 : Game
             // instead of being squashed to fit, and the Y-sort key still keys off the tile's
             // base, so the overhang correctly draws in front of whatever's north of it.
             var off = obj.DrawOffset;
+            int footW = obj.Info.W * TileMap.TileSize;      // a big structure is centred on its whole footprint
             var destRect = new Rectangle(
-                (int)(pos.X + off.X) + (TileMap.TileSize - texture.Width) / 2, (int)(pos.Y + off.Y) + TileMap.TileSize - texture.Height,
+                (int)(pos.X + off.X) + (footW - texture.Width) / 2, (int)(pos.Y + off.Y) + TileMap.TileSize - texture.Height,
                 texture.Width, texture.Height);
             var sprites = _objectSprites[_style];
             // A canopy or stack drawn over the player turns see-through, so you're never lost behind it.
@@ -620,7 +819,9 @@ public class Game1 : Game
             }
             drawables.Add((pos.Y + TileMap.TileSize, () =>
             {
-                _spriteBatch.Draw(texture, destRect, veil ? Color.White * 0.55f : Color.White);
+                // Animals face the way they last walked (sprites are drawn facing west).
+                var fx = obj.Info.Faces && obj.Dir == Direction.East ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+                _spriteBatch.Draw(texture, destRect, null, veil ? Color.White * 0.55f : Color.White, 0f, Vector2.Zero, fx, 0f);
                 if (obj.Contents.Count > 0) WorldObjectMap.DrawContents(_spriteBatch, sprites, obj, pos + off);
             }));
         }

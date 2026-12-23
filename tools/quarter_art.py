@@ -260,10 +260,94 @@ def material_sheet(style, mat):
     return img
 
 
+# Natural rock for the generated world's cliffs (World/WorldGen.cs): m = rock top, M = rock face.
+# The same top/side grammar as the walls (STYLE.md): the plain tile is the top of the rock where
+# more rock lies below; the face, used only where open ground is directly below, is a quarter-height
+# band of the top's slabs over a darker side of vertical strata. Drawn from code; the ARC colours are
+# ARCRPG's cave greys, the blend ones the muted stone of the boulders.
+ROCK_ARC = dict(crack=hexc('333333'), slabs=[hexc('555555'), hexc('5f5f5f'), hexc('666666')], lit=hexc('777777'),
+                side=[hexc('2a2a2a'), hexc('3a3a3a'), hexc('444444')], seam=hexc('222222'))
+ROCK_BLEND = dict(crack=hexc('33353b'), slabs=[hexc('5a5c62'), hexc('676a70'), hexc('72757b')], lit=hexc('8a8d92'),
+                  side=[hexc('34363c'), hexc('404249'), hexc('4a4d54')], seam=hexc('26282d'))
+
+
+def rock_tiles(style, variant=0):
+    """(top, face) 16x16 images. Top: bare rock, softly mottled (value noise wrapped at the
+    tile's edges, so tops join without seams), crossed by a couple of wandering cracks lit on
+    their upper side. Face: a quarter-height band of top, the rim, then uneven vertical columns,
+    each lit on its left and shaded on its right, darker toward the foot."""
+    P = ROCK_ARC if style.name == 'arc' else ROCK_BLEND
+
+    def vnoise(x, y, seed, cell=4):
+        gx, gy = x / cell, y / cell
+        x0, y0 = int(gx), int(gy)
+        fx, fy = gx - x0, gy - y0
+        n = 16 // cell
+        def h(i, j):
+            return hash01(i % n, j % n, seed)
+        a = h(x0, y0) * (1 - fx) + h(x0 + 1, y0) * fx
+        b = h(x0, y0 + 1) * (1 - fx) + h(x0 + 1, y0 + 1) * fx
+        return a * (1 - fy) + b * fy
+
+    rnd = random.Random(61 + variant * 17)
+    cracks = set()
+    for _ in range(2):
+        x, y = rnd.randrange(16), rnd.randrange(16)
+        for _ in range(rnd.randint(3, 6)):
+            cracks.add((x % 16, y % 16))
+            x += rnd.choice((1, 1, 0)); y += rnd.choice((0, 1, 1, -1))
+    top, face = Image.new('RGBA', (16, 16)), Image.new('RGBA', (16, 16))
+    tp, fp = top.load(), face.load()
+    for y in range(16):
+        for x in range(16):
+            v = vnoise(x, y, 81 + variant) * 0.7 + hash01(x, y, 83 + variant) * 0.3
+            c = P['slabs'][0 if v < 0.38 else 1 if v < 0.66 else 2]
+            if (x, y) in cracks:
+                c = P['crack']
+            elif ((x, (y + 1) % 16) in cracks or ((x + 1) % 16, (y + 1) % 16) in cracks):
+                c = P['lit']
+            tp[x, y] = c
+    edges, x = [], 0
+    while x < 16:
+        edges.append(x)
+        x += 5 + int(hash01(x, 69) * 4)
+    for y in range(16):
+        for x in range(16):
+            if y < 4:
+                fp[x, y] = tp[x, y]
+                continue
+            if y == 4:
+                fp[x, y] = P['crack']
+                continue
+            left = max(e for e in edges if e <= x)
+            right = min((e for e in edges if e > x), default=16) - 1
+            if x == left:
+                c = P['side'][2]
+            elif x == right and 6 <= y <= 10 + int(hash01(left, 89) * 5):
+                c = P['seam']
+            elif x == right:
+                c = P['side'][0]
+            else:
+                c = P['side'][1]
+            if y >= 12 and x != left:
+                c = P['side'][0]
+            if y == 5 and x != right:
+                c = P['side'][2]
+            if y >= 13 + int(hash01(left, 85) * 2) and x == left:
+                c = P['side'][1]
+            if hash01(x, y, 87) > 0.94 and x not in (left, right):
+                c = P['seam']
+            fp[x, y] = c
+    return top, face
+
+
 def overworld_sheet(style):
-    """Ground sheet in the original 112x32 layout. ARC = Alexander's own sheet unchanged."""
+    """Ground sheet in the original 112x32 layout, plus the rock cells in two of its empty slots
+    (see add_rock). ARC = Alexander's own sheet unchanged, with the rock added."""
     if style.name == 'arc':
-        return Image.open(ARC_OVERWORLD).convert('RGBA')
+        img = Image.open(ARC_OVERWORLD).convert('RGBA')
+        add_rock(img, style)
+        return img
     G = BlendStyle.GRASS
     img = Image.new('RGBA', (112, 32), (0, 0, 0, 0))
     px = img.load()
@@ -314,7 +398,17 @@ def overworld_sheet(style):
         for x in range(16):
             r, g, b, a = px[96 + x, y]
             px[96 + x, y] = (int(r * .7), int(g * .7), int(b * .7), a)
+    add_rock(img, style)
     return img
+
+
+def add_rock(img, style):
+    """Rock cells in the sheet's empty slots: face at (48,16); three tops, picked per cell by the
+    engine so a mass of rock doesn't read as wallpaper, at (32,16), (64,16) and (80,0)."""
+    top, face = rock_tiles(style)
+    img.paste(top, (32, 16)); img.paste(face, (48, 16))
+    img.paste(rock_tiles(style, 1)[0], (64, 16))
+    img.paste(rock_tiles(style, 2)[0], (80, 0))
 
 
 # ------------------------------------------------------------------ preview (verification only)
@@ -404,8 +498,7 @@ def main():
         for m in MATERIALS:
             sheets[m] = material_sheet(st, m)
             sheets[m].save(os.path.join(d, m + '.png'))
-        if st.name != 'arc':   # ARC's ground is Content/overworld_tiles.png itself
-            overworld_sheet(st).save(os.path.join(d, 'overworld_tiles.png'))
+        overworld_sheet(st).save(os.path.join(d, 'overworld_tiles.png'))   # ARC: the original + rock cells
         print('wrote', d)
         if a.check:
             for m in MATERIALS:

@@ -13,9 +13,10 @@ import sys
 from PIL import Image
 
 CW, CH = 48, 64
-HELD = ['nothing', 'stick', 'crude axe', 'flint', 'log', 'board stack', 'boulder']
+HELD = ['nothing', 'stick', 'crude axe', 'flint', 'log', 'board stack', 'boulder', 'stone axe', 'bronze axe',
+        'stone hammer', 'sickle', 'hoe', 'copper ingot', 'kiln', 'minecart']
 FACINGS = ['S', 'E', 'W', 'N']
-FRAMES = ['stand', 'step A', 'step B']
+FRAMES = ['stand', 'step A', 'step B', 'wind-up', 'swing', 'strike']
 
 
 def components(px, x0, y0):
@@ -46,7 +47,7 @@ def main(path):
     for r in range(rows):
         for c in range(cols):
             n, size = components(px, c * CW, r * CH)
-            label = f'{HELD[r]:12} facing {FACINGS[c // 3]} {FRAMES[c % 3]}'
+            label = f'{HELD[r]:12} facing {FACINGS[c // len(FRAMES)]} {FRAMES[c % len(FRAMES)]}'
             if size == 0:
                 bad.append(f'{label}: nothing drawn')
             elif n != 1:

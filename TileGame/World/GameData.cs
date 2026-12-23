@@ -17,13 +17,24 @@ public sealed class ObjectInfo
     public string Footprint = "single";  // single | pair | full
     public string Layer = "item";        // item | floor
     public string Pickup = "bare";       // bare | never | hold_when_empty
-    public bool Blocking, Overhead, Natural, Pushable, Hitch, Lays, Field;
+    public bool Blocking, Overhead, Natural, Pushable, Hitch, Lays, Field, Light, Faces;
     public int Stack = 1, Weapon = 1, Yield, Uses, Holder, Bay, Power, Food;
-    public float RegrowAfter, Moves;
-    public WorldObjectType? RegrowTo, Spent;
-    public string Station, Needs, Rides;
+    public float RegrowAfter, Moves, Wanders, Respawn, Burn;
+    public WorldObjectType? RegrowTo, Spent, Gives, Emptied, Fuel;
+    public string Station, Needs, Rides, Net;
+    public string Label;                 // display name when the type name reads badly   // Net: "water" (pipe) or "power" (shaft) for laid networks
     public string[] Tags = Array.Empty<string>();
+    // An animal keeps away from anyone holding a tool with one of these tags (a beast shies from
+    // a blade: hunting means cornering it, while rope or wheat in hand lets you walk right up).
+    public string[] Shies = Array.Empty<string>();
+    // Big structures: W x H tiles, anchored at the bottom-left tile and reaching up and right.
+    // They can't be carried whole: PACK UP folds one into its Kit, and holding a kit offers to
+    // build what it Builds (BuildVerb: BUILD, or PITCH for a hut) wherever its footprint fits.
+    public int W = 1, H = 1;
+    public WorldObjectType? Kit, Builds;
+    public string BuildVerb = "BUILD";
 
+    public bool IsBig => W > 1 || H > 1;
     public bool IsFloor => Layer == "floor";
     public bool Has(string tag) => Tags.Contains(tag);
 }
@@ -36,7 +47,7 @@ public sealed class Rule
     public bool OrderFree, Hold, HeldChanges, TargetChanges;
     public string HeldAfter, TargetAfter, TargetCount;
     public string Spawn, Spawn2;
-    public int SpawnCount = 1, Cost, Heal, Hits = 1;
+    public int SpawnCount = 1, Cost, Heal, Hits = 1, HeldCount = 1;
 
     public string Label => Name == null ? Verb : $"{Verb} {Name}";
 }
@@ -57,6 +68,8 @@ public static class GameData
     private static readonly Dictionary<WorldObjectType, ObjectInfo> Infos = new();
     public static List<Rule> Rules { get; } = new();
     public static Dictionary<string, List<Recipe>> Stations { get; } = new();
+    // Villager jobs by tool tag: what the job is called and what it works on, most urgent first.
+    public static Dictionary<string, (string Name, WorldObjectType[] Targets)> Jobs { get; } = new();
 
     public static string NameOf(WorldObjectType t) =>
         string.Concat(t.ToString().Select((c, i) => char.IsUpper(c) && i > 0 ? "_" + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
@@ -65,7 +78,7 @@ public static class GameData
         Enum.Parse<WorldObjectType>(string.Concat(name.Split('_').Select(p => char.ToUpperInvariant(p[0]) + p[1..])));
 
     // Display name for prompts: "board_stack" -> "BOARD STACK".
-    public static string Display(WorldObjectType t) => NameOf(t).Replace('_', ' ').ToUpperInvariant();
+    public static string Display(WorldObjectType t) => Info(t).Label ?? NameOf(t).Replace('_', ' ').ToUpperInvariant();
 
     public static ObjectInfo Info(WorldObjectType t)
     {
@@ -93,10 +106,21 @@ public static class GameData
             i.Stack = Int(v, "stack", 1); i.Weapon = Int(v, "weapon", 1); i.Yield = Int(v, "yield");
             i.Uses = Int(v, "uses"); i.Holder = Int(v, "holder"); i.Bay = Int(v, "bay"); i.Power = Int(v, "power");
             i.Food = Int(v, "food");
+            i.Light = Bool(v, "light"); i.Faces = Bool(v, "faces");
+            i.Net = Str(v, "net"); i.Label = Str(v, "label");
+            i.Wanders = Float(v, "wanders"); i.Respawn = Float(v, "respawn"); i.Burn = Float(v, "burn");
+            if (Str(v, "gives") is { } gv) i.Gives = Parse(gv);
+            if (Str(v, "emptied") is { } em) i.Emptied = Parse(em);
+            if (Str(v, "fuel") is { } fu) i.Fuel = Parse(fu);
             i.Station = Str(v, "station"); i.Needs = Str(v, "needs"); i.Rides = Str(v, "rides");
             if (v.TryGetProperty("moves", out var mv)) i.Moves = (float)mv.GetDouble();
             if (Str(v, "spent") is { } sp) i.Spent = Parse(sp);
+            if (v.TryGetProperty("size", out var sz)) { i.W = sz[0].GetInt32(); i.H = sz[1].GetInt32(); }
+            if (Str(v, "kit") is { } kt) i.Kit = Parse(kt);
+            if (Str(v, "builds") is { } bd) i.Builds = Parse(bd);
+            i.BuildVerb = Str(v, "build_verb") ?? i.BuildVerb;
             if (v.TryGetProperty("tags", out var tg)) i.Tags = tg.EnumerateArray().Select(t => t.GetString()).ToArray();
+            if (v.TryGetProperty("shies", out var sh)) i.Shies = sh.EnumerateArray().Select(t => t.GetString()).ToArray();
             if (v.TryGetProperty("regrow", out var rg))
             {
                 i.RegrowAfter = (float)rg.GetProperty("after").GetDouble();
@@ -113,7 +137,7 @@ public static class GameData
                 Target = Str(r, "target"), Verb = Str(r, "verb"), Name = Str(r, "name"),
                 OrderFree = Bool(r, "order_free"), Hold = Bool(r, "hold"),
                 Spawn = Str(r, "spawn"), Spawn2 = Str(r, "spawn2"), SpawnCount = Int(r, "spawn_count", 1),
-                Cost = Int(r, "cost"), Heal = Int(r, "heal"), Hits = Int(r, "hits", 1),
+                Cost = Int(r, "cost"), Heal = Int(r, "heal"), Hits = Int(r, "hits", 1), HeldCount = Int(r, "held_count", 1),
             };
             if (r.TryGetProperty("held_after", out var ha)) { rule.HeldChanges = true; rule.HeldAfter = ha.ValueKind == JsonValueKind.String ? ha.GetString() : null; }
             if (r.TryGetProperty("target_after", out var ta)) { rule.TargetChanges = true; rule.TargetAfter = ta.ValueKind == JsonValueKind.String ? ta.GetString() : null; }
@@ -137,9 +161,16 @@ public static class GameData
             }
             Stations[s.Name] = list;
         }
+
+        Jobs.Clear();
+        if (root.TryGetProperty("jobs", out var jobs))
+            foreach (var j in jobs.EnumerateObject())
+                Jobs[j.Name] = (j.Value.GetProperty("name").GetString(),
+                    j.Value.GetProperty("targets").EnumerateArray().Select(t => Parse(t.GetString())).ToArray());
     }
 
     private static string Str(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     private static bool Bool(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
     private static int Int(JsonElement e, string k, int def = 0) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : def;
+    private static float Float(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? (float)v.GetDouble() : 0f;
 }

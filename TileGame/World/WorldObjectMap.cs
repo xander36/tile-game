@@ -75,15 +75,55 @@ public class WorldObjectMap
     // Canonical quadrant order (TopLeft, TopRight, BottomLeft, BottomRight by flag value), not
     // insertion order — so which item a player interacts with is a pure function of where things
     // sit, not the history of who got dropped when.
-    public IReadOnlyList<WorldObject> GetAll(int x, int y) =>
-        _objects.TryGetValue((x, y), out var list)
-            ? list.OrderBy(o => o.Cells).ToList()
-            : EmptyList;
+    // A big structure (W x H tiles) lives in the list at its anchor, its bottom-left tile; every
+    // other tile it stands on is "covered" by it. GetAll, IsSolid and room checks see it on all of
+    // them, so facing, belts, shafts and pathing treat any part of it as the thing itself.
+    private readonly Dictionary<(int X, int Y), WorldObject> _cover = new();
+    private readonly Dictionary<WorldObject, (int X, int Y)> _anchor = new();
 
-    public bool HasRoomFor(int x, int y, WorldObjectType type) => FindFreeRegion(x, y, type) != null;
+    public IReadOnlyList<WorldObject> GetAll(int x, int y)
+    {
+        bool has = _objects.TryGetValue((x, y), out var list);
+        if (_cover.TryGetValue((x, y), out var big)) return new List<WorldObject> { big };
+        return has ? list.OrderBy(o => o.Cells).ToList() : EmptyList;
+    }
+
+    // The tiles a thing of this type covers when anchored at (ax, ay): up and to the right.
+    public static IEnumerable<(int X, int Y)> Tiles(int ax, int ay, WorldObjectType t)
+    {
+        var i = GameData.Info(t);
+        for (int dy = 0; dy < i.H; dy++)
+            for (int dx = 0; dx < i.W; dx++)
+                yield return (ax + dx, ay - dy);
+    }
+
+    // The tiles touching its footprint on a side (not corners): where shafts, pipes, water and
+    // belts have to be to count as "beside" it.
+    public static IEnumerable<(int X, int Y)> Around(int ax, int ay, WorldObjectType t)
+    {
+        var i = GameData.Info(t);
+        for (int dx = 0; dx < i.W; dx++) { yield return (ax + dx, ay + 1); yield return (ax + dx, ay - i.H); }
+        for (int dy = 0; dy < i.H; dy++) { yield return (ax - 1, ay - dy); yield return (ax + i.W, ay - dy); }
+    }
+
+    // Where a placed object's anchor is (for a big one; a small one is wherever it was found).
+    public (int X, int Y)? AnchorOf(WorldObject o) => _anchor.TryGetValue(o, out var a) ? a : null;
+
+    public bool HasRoomFor(int x, int y, WorldObjectType type) =>
+        GameData.Info(type).IsBig ? Tiles(x, y, type).All(p => OccupiedMask(p.X, p.Y) == SubCell.None) : FindFreeRegion(x, y, type) != null;
 
     public bool TryPlace(int x, int y, WorldObject obj)
     {
+        if (obj.Info.IsBig)
+        {
+            if (!HasRoomFor(x, y, obj.Type)) return false;
+            obj.Cells = AllCells;
+            foreach (var p in Tiles(x, y, obj.Type)) if (p != (x, y)) _cover[p] = obj;
+            _anchor[obj] = (x, y);
+            if (!_objects.TryGetValue((x, y), out var bl)) _objects[(x, y)] = bl = new List<WorldObject>();
+            bl.Add(obj);
+            return true;
+        }
         var region = FindFreeRegion(x, y, obj.Type);
         if (region == null) return false;
 
@@ -94,17 +134,26 @@ public class WorldObjectMap
         return true;
     }
 
+    // (x, y) may be any tile of a big structure: it comes off all of them.
     public bool Remove(int x, int y, WorldObject obj)
     {
+        if (_anchor.TryGetValue(obj, out var a))
+        {
+            (x, y) = a;
+            foreach (var p in Tiles(a.X, a.Y, obj.Type)) if (_cover.TryGetValue(p, out var c) && c == obj) _cover.Remove(p);
+            _anchor.Remove(obj);
+        }
         if (!_objects.TryGetValue((x, y), out var list) || !list.Remove(obj)) return false;
         if (list.Count == 0) _objects.Remove((x, y));
         return true;
     }
 
     public bool IsSolid(int x, int y) =>
-        _objects.TryGetValue((x, y), out var list) && list.Any(o => Blocks(o.Type));
+        (_cover.TryGetValue((x, y), out var big) && Blocks(big.Type)) ||
+        (_objects.TryGetValue((x, y), out var list) && list.Any(o => Blocks(o.Type)));
 
     private SubCell OccupiedMask(int x, int y) =>
+        _cover.ContainsKey((x, y)) ? AllCells :
         _objects.TryGetValue((x, y), out var list)
             ? list.Aggregate(SubCell.None, (mask, o) => mask | o.Cells)
             : SubCell.None;
@@ -138,10 +187,11 @@ public class WorldObjectMap
 
     private IEnumerable<(int X, int Y, WorldObject Obj)> VisibleObjects(Vector2 cameraPos, int viewPixelW, int viewPixelH)
     {
-        int startX = Math.Max(0, (int)(cameraPos.X / TileMap.TileSize) - 1);
+        // A margin of two: a big structure anchored just off the left or bottom edge still shows.
+        int startX = Math.Max(0, (int)(cameraPos.X / TileMap.TileSize) - 2);
         int startY = Math.Max(0, (int)(cameraPos.Y / TileMap.TileSize) - 1);
-        int endX = startX + viewPixelW / TileMap.TileSize + 3;
-        int endY = startY + viewPixelH / TileMap.TileSize + 3;
+        int endX = startX + viewPixelW / TileMap.TileSize + 4;
+        int endY = startY + viewPixelH / TileMap.TileSize + 4;
 
         foreach (var ((x, y), list) in _objects)
         {
@@ -170,6 +220,9 @@ public class WorldObjectMap
     // Floor covers draw first, flat on the ground. A sheet wider than a cell holds frames: four
     // facings (N, E, S, W) for laid things like rail and belts, each facing possibly animated in
     // rows (belts scroll), or growth frames for anything else.
+    // Set by the game: whether a tile is open water (pipes draw a join into it).
+    public static Func<int, int, bool> WaterAt = (_, _) => false;
+
     public void DrawFloor(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, Vector2 cameraPos, int viewPixelW, int viewPixelH, float time)
     {
         int startX = Math.Max(0, (int)(cameraPos.X / TileMap.TileSize) - 1);
@@ -190,7 +243,17 @@ public class WorldObjectMap
                 if (f.Type != WorldObjectType.Soil) sb.Draw(tex, cell, new Rectangle(0, 0, TileMap.TileSize, TileMap.TileSize), Color.White);
                 continue;
             }
-            if (f.Type == WorldObjectType.Rail)
+            if (f.Info.Net is { } net)
+            {
+                // Pipes and shafts join what they touch; the right half of the sheet is the live
+                // look (water showing in the pipe, a turning shaft).
+                int mask = Networks.Mask(this, x, y, net, WaterAt);
+                if (mask == 0) mask = f.Dir is Direction.North or Direction.South ? 5 : 10;
+                bool live = net == "water" ? Networks.WetPipes.Contains((x, y)) : Networks.LiveShafts.Contains((x, y));
+                col = mask % 4 + (live ? 4 : 0); row = mask / 4;
+                if (live && net == "power" && (int)(time * 6) % 2 == 1) col = mask % 4;   // flicker = turning
+            }
+            else if (f.Type == WorldObjectType.Rail)
             {
                 int mask = Automation.RailMask(this, x, y);
                 if (mask == 0) mask = f.Dir is Direction.North or Direction.South ? 5 : 10;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TileGame.Entities;
 using TileGame.World;
+using Microsoft.Xna.Framework;
 
 namespace TileGame.Dev;
 
@@ -45,11 +46,12 @@ public static class TechTreeSim
         _a.X = x - 1; _a.Y = y; _a.Facing = Direction.East;
     }
 
-    private static List<string> Labels() => Interactions.For(_a, _map, _o).Select(o => o.Label).ToList();
+    // What the prompt would list; a dimmed option reads as the HUD shows it, "LABEL: WHY".
+    private static List<string> Labels() => Interactions.For(_a, _map, _o).Select(o => o.Off ? $"{o.Label}: {o.Tag}" : o.Label).ToList();
 
     private static bool Do(string label)
     {
-        var opt = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == label);
+        var opt = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == label && !o.Off);
         if (opt == null)
         {
             Console.WriteLine($"     (no '{label}'; have: {string.Join(" | ", Labels())})");
@@ -111,7 +113,7 @@ public static class TechTreeSim
     {
         Face(x, y);
         _a.Held = null;
-        for (int i = 0; i < 12 && Interactions.CurrentRecipe(_o.GetAll(x, y)[0])?.Name != name; i++)
+        for (int i = 0; i < 20 && Interactions.CurrentRecipe(_o.GetAll(x, y)[0])?.Name != name; i++)
             Do(Labels().First(l => l.StartsWith("SWITCH TO ")));
         Check(Interactions.CurrentRecipe(_o.GetAll(x, y)[0])?.Name == name, $"station plan set to {name}");
     }
@@ -241,24 +243,22 @@ public static class TechTreeSim
         ClearAround(25, Y); _o.TryPlace(25, Y, new WorldObject(WorldObjectType.Log)); Give(WorldObjectType.BronzeAxe); Face(25, Y);
         Check(Do("CHOP") && At(25, Y, WorldObjectType.BoardStack)?.Count == 8, "bronze axe gets 8 boards from a log");
 
-        // Water wheel beside the lake, sawmill beside the wheel
+        // Water wheel beside the lake, sawmill beside the wheel: both big, both put up from kits.
         var (ex, ey) = FindWaterEdge(2);
-        ClearAround(ex, ey);
-        _a.X = ex - 1; _a.Y = ey; _a.Facing = Direction.East;
-        Give(WorldObjectType.WaterWheel);
-        Check(Do("PLACE") && At(ex, ey, WorldObjectType.WaterWheel) != null, "water wheel placed next to water");
-        Give(WorldObjectType.WaterWheel); _a.X = 3; _a.Y = Y; ClearAround(4, Y);
-        Check(!Labels().Contains("PLACE"), "a water wheel can't go down away from water");
-        int sx = ex - 1, sy = ey;
-        if (_map.IsSolid(sx, sy) || _o.GetAll(sx, sy).Count > 0) { sx = ex; sy = ey + 1; }
-        _o.TryPlace(sx, sy, new WorldObject(WorldObjectType.Sawmill));
-        Check(Interactions.Powered(_o, sx, sy), "sawmill next to the wheel is powered");
+        var wheelAt = BuildNear(WorldObjectType.WheelKit, ex, ey);
+        Check(wheelAt.X >= 0 && At(wheelAt.X, wheelAt.Y, WorldObjectType.WaterWheel) != null, "water wheel kit built into a 2x1 wheel beside water");
+        Give(WorldObjectType.WheelKit); _a.X = 3; _a.Y = Y; _a.Facing = Direction.East; ClearArea(4, Y - 1, 6, Y + 1);
+        Check(Labels().Contains("BUILD WATER WHEEL: NEEDS WATER BESIDE IT") && !Labels().Contains("BUILD WATER WHEEL"), "a water wheel can't go up away from water, and says why");
+        var wheelTiles = WorldObjectMap.Tiles(wheelAt.X, wheelAt.Y, WorldObjectType.WaterWheel).ToHashSet();
+        var (sx, sy) = BuildNear(WorldObjectType.SawmillKit, wheelAt.X, wheelAt.Y,
+            (ax, ay) => WorldObjectMap.Around(ax, ay, WorldObjectType.Sawmill).Any(wheelTiles.Contains));
+        Check(sx >= 0 && Interactions.Powered(_o, sx, sy, WorldObjectType.Sawmill), "sawmill built against the wheel is powered");
         Face(sx, sy);
         for (int i = 0; i < 4; i++) { Give(WorldObjectType.Log); Do("DEPOSIT LOG"); }
         var mill = At(sx, sy, WorldObjectType.Sawmill);
         Check(mill.CountOf(WorldObjectType.Log) == 4, "sawmill queues 4 logs");
         Tick(17);
-        Check(mill.CountOf(WorldObjectType.Log) == 0 && CountAround(sx, sy, WorldObjectType.BoardStack) >= 1, "powered sawmill turns all 4 logs to boards on its own");
+        Check(mill.CountOf(WorldObjectType.Log) == 0 && CountArea(sx - 2, sy - 2, sx + 3, sy + 2, WorldObjectType.BoardStack) >= 1, "powered sawmill turns all 4 logs to boards on its own");
 
         Console.WriteLine("-- Tier 3: rail + minecart");
         int ry = 22;
@@ -301,22 +301,38 @@ public static class TechTreeSim
         Check(Do("TAKE UP") && _a.Held == new Stack(WorldObjectType.Belt, 1) && _o.Floor(7, by) == null, "take a belt back up");
 
         Console.WriteLine("-- Villagers (same rules as the player)");
-        ClearArea(20, 1, 36, 3);
+        ClearArea(20, 0, 36, 3);
         var wood = new Villager(new Microsoft.Xna.Framework.Vector2(22 * 16, 2 * 16), null, null);
         var player = new Player(new Microsoft.Xna.Framework.Vector2(21 * 16, 2 * 16), null, null) { Held = new Stack(WorldObjectType.Wheat) };
-        Check(wood.OptionsFor(player).Any(o => o.Label == "OFFER WHEAT: RECRUIT"), "a wanderer can be recruited with wheat");
+        Think(wood, 0.1f);
+        Check(wood.OptionsFor(player).Any(o => o.Label == "RECRUIT" && o.Off), "no hut near: recruiting is shown but not possible");
+        _o.TryPlace(21, 1, new WorldObject(WorldObjectType.Hut));
+        _o.TryPlace(23, 1, new WorldObject(WorldObjectType.Hut));
+        Check(wood.OptionsFor(player).Any(o => o.Label == "OFFER WHEAT: RECRUIT"), "with a free hut near, a wanderer can be recruited with wheat");
+        Check(Villager.Arrival(_map, _o, new[] { wood }, new Microsoft.Xna.Framework.Point(21, 2)) == null, "a wanderer already about: nobody else walks in");
         wood.OptionsFor(player).First().Do();
+        Check(wood.Hut != null, "the recruit moves into the hut");
+        var gate = Villager.Arrival(_map, _o, new[] { wood }, new Microsoft.Xna.Framework.Point(21, 2));
+        Check(gate is { } g && (g.X == 1 || g.Y == 1 || g.X == _map.Width - 2 || g.Y == _map.Height - 2), $"a hut still free: a wanderer walks in from the map's edge ({gate})");
+        if (gate is { } gp)
+        {
+            var newcomer = new Villager(new Microsoft.Xna.Framework.Vector2(gp.X * 16, gp.Y * 16), null, null);
+            Think(newcomer, 20);
+            var freeHut = wood.Hut == new Microsoft.Xna.Framework.Point(21, 1) ? new Microsoft.Xna.Framework.Point(23, 1) : new Microsoft.Xna.Framework.Point(21, 1);
+            Check(Math.Abs(newcomer.Tile.X - freeHut.X) + Math.Abs(newcomer.Tile.Y - freeHut.Y) <= 3 && newcomer.Status.StartsWith("WANTS"),
+                $"the newcomer walks to the free hut and waits to be offered wheat (at {newcomer.Tile}, '{newcomer.Status}')");
+        }
         Check(wood.Job == Villager.Role.Idle && player.Held == null, "recruited: wheat eaten, villager joins");
         player.Held = new Stack(WorldObjectType.StoneAxe);
-        wood.OptionsFor(player).First(o => o.Label.StartsWith("GIVE AXE")).Do();
-        Check(wood.Job == Villager.Role.Woodcutter && wood.Held?.Type == WorldObjectType.StoneAxe, "given an axe, it becomes a woodcutter");
+        wood.OptionsFor(player).First(o => o.Label.StartsWith("GIVE STONE AXE: WOODCUTTER")).Do();
+        Check(wood.Job == Villager.Role.Worker && wood.Held?.Type == WorldObjectType.StoneAxe && wood.Status == "WOODCUTTER", "given an axe, it becomes a woodcutter");
         _o.TryPlace(26, 2, new WorldObject(WorldObjectType.Tree, isNatural: true));
         Think(wood, 60);
         Check(At(26, 2, WorldObjectType.Stump) != null, "woodcutter walks over and fells the tree");
         Check(CountArea(20, 1, 36, 3, WorldObjectType.BoardStack) == 6, "then chops its log into boards (stone axe: 6)");
 
         var hauler = new Villager(new Microsoft.Xna.Framework.Vector2(30 * 16, 2 * 16), null, null);
-        player.Held = new Stack(WorldObjectType.Wheat); hauler.OptionsFor(player).First().Do();
+        hauler.Join(new Microsoft.Xna.Framework.Point(23, 1));
         player.Held = new Stack(WorldObjectType.BoardStack, 1);
         hauler.OptionsFor(player).First(o => o.Label.StartsWith("ASSIGN: HAUL")).Do();
         Check(hauler.Job == Villager.Role.Hauler && player.Held != null, "shown boards, it becomes a board hauler (you keep yours)");
@@ -327,6 +343,8 @@ public static class TechTreeSim
         Check(shed.CountOf(WorldObjectType.BoardStack) >= 6 && CountArea(20, 1, 36, 3, WorldObjectType.BoardStack) == 0,
             $"hauler carries the boards into the storage shed ({shed.CountOf(WorldObjectType.BoardStack)})");
         Check(shed.CountOf(WorldObjectType.BoardStack) <= 24, "a shed bay holds at most 24 of one material");
+
+        Expansion();
 
         Console.WriteLine("-- Feel");
         ClearAround(5, Y); _o.TryPlace(5, Y, new WorldObject(WorldObjectType.Tree, isNatural: true));
@@ -355,8 +373,281 @@ public static class TechTreeSim
         Check(!Labels().Contains("DROP"), "nor anything small, where feet would hide it");
         Entity.Bodies = oldBodies; Interactions.Occupied = oldOcc;
 
+        WorldGenChecks();
+
         Console.WriteLine($"== {_pass} passed, {_fail} failed");
         return _fail;
+    }
+
+    // Tiers 1-4 beyond the first pass: animals, leather and cloth, huts, coal and iron, pipes, steam.
+    private static void Expansion()
+    {
+        const int Y = 18;
+        ClearArea(2, Y - 1, 38, Y + 1);
+        var water = FindWater();
+
+        Console.WriteLine("-- Animals");
+        _o.TryPlace(6, Y, new WorldObject(WorldObjectType.Beast, isNatural: true));
+        Face(6, Y); Give(WorldObjectType.Rope);
+        Check(Labels().Contains("HALTER") && Interactions.For(_a, _map, _o).First(o => o.Label == "HALTER").Hold, "rope + beast: HALTER (hold)");
+        Do("HALTER");
+        Check(At(6, Y, WorldObjectType.PackBeast) != null && _a.Held == null, "haltered: a pack beast, rope used");
+        Give(WorldObjectType.Stone); Check(Do("LOAD"), "load a pack beast");
+        _a.Held = null;
+        Check(Do("LEAD") && _a.Hitched?.Type == WorldObjectType.PackBeast, "lead it (no slowdown: light)");
+        _a.Facing = Direction.West;
+        Check(Do("UNHITCH") && _a.Hitched == null, "let it go again");
+        var beast = new WorldObject(WorldObjectType.Beast, isNatural: true);
+        _o.TryPlace(12, Y, beast);
+        Tick(12);
+        Check(At(12, Y, WorldObjectType.Beast) == null, "a wild beast wanders off on its own");
+        foreach (var (x, y, o) in _o.AllObjects().Where(p => p.Obj == beast).ToList()) _o.Remove(x, y, o);
+
+        // It shies from a blade (hunting means cornering it), not from rope or wheat in hand.
+        var info = GameData.Info(WorldObjectType.Beast);
+        bool ShiesFrom(WorldObjectType t) => info.Shies.Any(GameData.Info(t).Has);
+        Check(ShiesFrom(WorldObjectType.StoneAxe) && ShiesFrom(WorldObjectType.Sickle) && !ShiesFrom(WorldObjectType.Rope) && !ShiesFrom(WorldObjectType.Wheat),
+            "a beast shies from an axe or sickle, not from rope or wheat");
+        var shy = new WorldObject(WorldObjectType.Beast, isNatural: true);
+        _o.TryPlace(30, Y, shy);
+        var (oldTile, oldHeld) = (Automation.PlayerTile, Automation.PlayerHeld);
+        Automation.PlayerTile = () => new Point(28, Y);
+        Automation.PlayerHeld = () => WorldObjectType.StoneAxe;
+        Tick(4);
+        var at = _o.AllObjects().First(p => p.Obj == shy);
+        Check(Math.Abs(at.X - 28) + Math.Abs(at.Y - Y) > 2, "come at it with an axe and it bolts away");
+        (Automation.PlayerTile, Automation.PlayerHeld) = (oldTile, oldHeld);
+        _o.Remove(at.X, at.Y, shy);
+
+        _o.TryPlace(16, Y, new WorldObject(WorldObjectType.Beast, isNatural: true));
+        Face(16, Y); Give(WorldObjectType.StoneAxe);
+        var hunt = Interactions.For(_a, _map, _o).First(o => o.Label == "HUNT");
+        Check(hunt.Need == 3, "hunting a beast takes 3 swings");
+        Do("HUNT");
+        Check(CountAround(16, Y, WorldObjectType.Hide) == 1 && CountAround(16, Y, WorldObjectType.RawMeat) == 1, "a beast gives a hide and meat");
+
+        Console.WriteLine("-- Leather, cloth, huts");
+        _o.TryPlace(20, Y, new WorldObject(WorldObjectType.Tannery));
+        Face(20, Y); Give(WorldObjectType.Hide); Check(Do("DEPOSIT HIDE"), "deposit a hide in the tannery");
+        Give(WorldObjectType.WaterJug);
+        Check(Do("POUR WATER") && _a.Held?.Type == WorldObjectType.ClayJug, "pour a jug of water in; you keep the empty jug");
+        Check(CountAround(20, Y, WorldObjectType.Leather) == 2, "tannery: hide + water -> 2 leather");
+        _o.TryPlace(24, Y, new WorldObject(WorldObjectType.Loom));
+        Face(24, Y); Give(WorldObjectType.Fiber); Do("DEPOSIT FIBER");
+        for (int i = 0; i < 3; i++) { Give(WorldObjectType.Fiber); Do("DEPOSIT FIBER"); }
+        Check(CountAround(24, Y, WorldObjectType.Cloth) == 1, "loom: 4 fiber -> cloth");
+        var skin = new Stack(WorldObjectType.Waterskin);
+        _a.Held = skin; _a.X = water.X - 1; _a.Y = water.Y; _a.Facing = Direction.East;
+        Check(Do("FILL") && _a.Held == new Stack(WorldObjectType.WaterskinFull, 3), "fill a waterskin: 3 uses");
+        Check(!Labels().Contains("FILL"), "a full skin doesn't offer FILL");
+        ClearAround(28, Y); _o.SetFloor(28, Y, new WorldObject(WorldObjectType.Sprout)); Face(28, Y);
+        Check(Do("WATER") && _a.Held == new Stack(WorldObjectType.WaterskinFull, 2) && _o.Floor(28, Y).Watered, "water from the skin: 2 left");
+        _a.Held = new Stack(WorldObjectType.WaterskinFull, 1); _o.Floor(28, Y).Watered = false;
+        Check(Do("WATER") && _a.Held == new Stack(WorldObjectType.Waterskin), "the last use leaves an empty skin");
+        var hutAt = BuildNear(WorldObjectType.HutKit, 32, Y);
+        Check(hutAt.X >= 0 && At(hutAt.X, hutAt.Y, WorldObjectType.Hut) != null && At(hutAt.X + 1, hutAt.Y - 1, WorldObjectType.Hut) != null, "pitch a hut from a hut kit: it stands on 2x2");
+        _o.SetFloor(28, Y, new WorldObject(WorldObjectType.CropRipe)); Face(28, Y); Give(WorldObjectType.Sickle);
+        Check(Do("REAP") && _o.Floor(28, Y).Type == WorldObjectType.Sprout && CountAround(28, Y, WorldObjectType.Wheat) == 1, "reap with a sickle: wheat, and it replants");
+
+        Console.WriteLine("-- Villager jobs by tool");
+        ClearArea(2, Y + 3, 20, Y + 5);
+        var farmer = new Villager(new Microsoft.Xna.Framework.Vector2(4 * 16, (Y + 4) * 16), null, null);
+        farmer.Join(new Microsoft.Xna.Framework.Point(4, Y + 4));
+        var boss = new Player(new Microsoft.Xna.Framework.Vector2(3 * 16, (Y + 4) * 16), null, null) { Held = new Stack(WorldObjectType.Sickle) };
+        Check(farmer.OptionsFor(boss).Any(o => o.Label == "GIVE SICKLE: FARMER"), "a sickle makes a farmer");
+        farmer.OptionsFor(boss).First(o => o.Label == "GIVE SICKLE: FARMER").Do();
+        _o.SetFloor(8, Y + 4, new WorldObject(WorldObjectType.CropRipe));
+        Think(farmer, 8);
+        Check(_o.Floor(8, Y + 4)?.Type == WorldObjectType.Sprout && CountAround(8, Y + 4, WorldObjectType.Wheat) == 1, "the farmer walks to a ripe crop and reaps it (it replants)");
+        var miner = new Villager(new Microsoft.Xna.Framework.Vector2(12 * 16, (Y + 4) * 16), null, null);
+        miner.Join(new Microsoft.Xna.Framework.Point(12, Y + 4));
+        boss.Held = new Stack(WorldObjectType.StoneHammer);
+        miner.OptionsFor(boss).First(o => o.Label == "GIVE STONE HAMMER: MINER").Do();
+        _o.TryPlace(16, Y + 4, new WorldObject(WorldObjectType.CopperVein, isNatural: true));
+        Think(miner, 12);
+        Check(CountAround(16, Y + 4, WorldObjectType.CopperOre) >= 2, "a hammer makes a miner: it works the copper vein");
+        Think(miner, 12);
+        Check(CountAround(16, Y + 4, WorldObjectType.CopperOre) <= 3 && miner.Status.EndsWith("PILE FULL"), $"with ore piling up it stops and says so ({miner.Status})");
+
+        Console.WriteLine("-- Coal, iron, steel");
+        _o.TryPlace(6, Y + 1, new WorldObject(WorldObjectType.IronVein, isNatural: true));
+        Face(6, Y + 1); Give(WorldObjectType.StoneHammer);
+        Check(!Labels().Contains("MINE") && Interactions.Hint(_a, _map, _o) == "MINE NEEDS A PICK", "a hammer can't mine iron: the hint says a pick");
+        Give(WorldObjectType.BronzePick);
+        Check(Do("MINE") && CountAround(6, Y + 1, WorldObjectType.IronOre) == 1, "a bronze pick mines iron ore");
+        _o.TryPlace(10, Y + 1, new WorldObject(WorldObjectType.CoalSeam, isNatural: true));
+        Face(10, Y + 1); Give(WorldObjectType.StoneHammer);
+        Check(Do("MINE") && CountAround(10, Y + 1, WorldObjectType.Coal) == 1, "a hammer mines coal");
+        foreach (var (x, y, o) in _o.AllObjects().Where(p => p.Obj.Type == WorldObjectType.Coal && Math.Abs(p.X - 10) <= 1).ToList()) _o.Remove(x, y, o);
+        _o.TryPlace(13, Y + 1, new WorldObject(WorldObjectType.Coal)); _o.TryPlace(14, Y + 1, new WorldObject(WorldObjectType.Coal));
+        Give(WorldObjectType.Coal); _a.X = 12; _a.Y = Y + 1; _a.Facing = Direction.East;
+        Check(Do("STACK") && _a.Held == new Stack(WorldObjectType.Coal, 2), "gather loose coal onto the one in hand");
+
+        Console.WriteLine("-- Pipes and steam");
+        // A pipe run from the water's edge to a tannery three tiles away.
+        var (wx, wy) = (water.X - 1, water.Y);
+        var run = new List<(int, int)>();
+        for (int k = 0; k < 3; k++) run.Add((wx - k, wy));
+        foreach (var (x, y) in run) { foreach (var o in _o.GetAll(x, y).ToList()) _o.Remove(x, y, o); _o.SetFloor(x, y, new WorldObject(WorldObjectType.Pipe)); }
+        int tanX = wx - 4;                                   // 2x1: its east end touches the run
+        ClearArea(tanX, wy, tanX + 1, wy);
+        var tan = new WorldObject(WorldObjectType.Tannery);
+        Check(_o.TryPlace(tanX, wy, tan), "a 2x1 tannery set at the end of the pipe");
+        Tick(1.2f);
+        Check(Networks.WetPipes.Contains((wx - 2, wy)), "a pipe touching water carries it down the run");
+        Check(tan.CountOf(WorldObjectType.Water) == 1, "a piped tannery fills its own water");
+        // Steam: an engine by the water, a shaft run to a sawmill four tiles off.
+        int ey = wy + 2 <= 23 ? wy + 2 : wy - 2;
+        var spot = WaterEdgeInRow(ey);
+        // engine (2x1) at spot-1..spot with water east of it; shafts spot-5..spot-2; sawmill (2x1) spot-7..spot-6
+        ClearArea(spot.X - 8, ey, spot.X, ey);
+        var eng = new WorldObject(WorldObjectType.SteamEngine);
+        Check(_o.TryPlace(spot.X - 1, ey, eng), "a 2x1 steam engine set beside the water");
+        for (int x = spot.X - 5; x < spot.X - 1; x++) _o.SetFloor(x, ey, new WorldObject(WorldObjectType.Shaft));
+        var mill = new WorldObject(WorldObjectType.Sawmill);
+        _o.TryPlace(spot.X - 7, ey, mill);
+        mill.Add(WorldObjectType.Log, 1);
+        Tick(1f);
+        Check(!Interactions.Powered(_o, spot.X - 7, ey, WorldObjectType.Sawmill), "a cold engine powers nothing");
+        _a.X = spot.X; _a.Y = ey - 1; _a.Facing = Direction.South; Give(WorldObjectType.Coal, 2);
+        Check(Do("LOAD"), "load coal into the engine");
+        Tick(1f);
+        Check(eng.On && Interactions.Powered(_o, spot.X - 7, ey, WorldObjectType.Sawmill), "fired and beside water, it powers the sawmill down the shaft");
+        Tick(5f);
+        Check(mill.CountOf(WorldObjectType.Log) == 0, "the sawmill works the log, four tiles from the engine");
+        Tick(26f);
+        Check(!eng.On, "out of coal, the engine stops");
+
+        Kits();
+    }
+
+    // Big structures stand on 2x1 or 2x2 tiles; you carry them as one-tile kits.
+    private static void Kits()
+    {
+        Console.WriteLine("-- Big structures and kits");
+        var (kx, ky) = FindOpenArea(8, 4);
+        ClearArea(kx, ky, kx + 7, ky + 3);
+        int bx = kx + 2, by = ky + 2;                          // build facing north onto (bx, by)
+        _a.X = bx; _a.Y = by + 1; _a.Facing = Direction.North; Give(WorldObjectType.SawmillKit);
+        var plan = Interactions.BuildSpot(_a, _map, _o);
+        Check(plan is { Why: null } && Interactions.For(_a, _map, _o)[0] is { Label: "BUILD SAWMILL", Hold: true },
+            "holding a sawmill kit facing open ground: BUILD SAWMILL comes first (hold)");
+        _o.TryPlace(bx + 1, by, new WorldObject(WorldObjectType.Stone));
+        plan = Interactions.BuildSpot(_a, _map, _o);
+        Check(plan is { Why: null } && plan.X == bx - 1, "a stone in the way: the 2x1 footprint shifts over to fit");
+        _o.TryPlace(bx - 1, by, new WorldObject(WorldObjectType.Stone));
+        var l = Labels();
+        Check(l.Contains("BUILD SAWMILL: NEEDS 2x1 CLEAR") && l[0] == "DROP", "no room either way: dimmed with why, and E just drops the kit");
+        ClearArea(kx, ky, kx + 7, ky + 3);
+        Check(Do("BUILD SAWMILL") && _a.Held == null, "built");
+        var mill = _o.GetAll(bx, by).FirstOrDefault(o => o.Type == WorldObjectType.Sawmill);
+        var at = mill == null ? (-1, -1) : _o.AnchorOf(mill) ?? (-1, -1);
+        Check(mill != null && _o.GetAll(at.Item1 + 1, at.Item2).FirstOrDefault() == mill && _o.IsSolid(at.Item1, at.Item2) && _o.IsSolid(at.Item1 + 1, at.Item2),
+            "the sawmill stands on both tiles: either one is the sawmill, both block");
+        Give(WorldObjectType.Stone); _a.X = at.Item1 + 1; _a.Y = at.Item2 + 1; _a.Facing = Direction.North;
+        Check(!Labels().Contains("DROP"), "nothing can be dropped onto any part of it");
+        // A belt into its far end feeds it; output comes out along its side onto a belt leading away.
+        _o.SetFloor(at.Item1 + 2, at.Item2 + 0, new WorldObject(WorldObjectType.Belt) { Dir = Direction.West });
+        _o.TryPlace(at.Item1 + 2, at.Item2, new WorldObject(WorldObjectType.Log));
+        Tick(0.6f);
+        Check(mill?.CountOf(WorldObjectType.Log) == 1, "a belt into the far end of the 2x1 sawmill feeds it");
+        _o.SetFloor(at.Item1 - 1, at.Item2, new WorldObject(WorldObjectType.Belt) { Dir = Direction.West });
+        mill.Add(WorldObjectType.Log, 0);
+        Interactions.Finish(mill, Interactions.CurrentRecipe(mill), _map, _o, at.Item1 + 1, at.Item2);
+        Check(_o.GetAll(at.Item1 - 1, at.Item2).Any(o => o.Type == WorldObjectType.BoardStack) || _o.GetAll(at.Item1 - 2, at.Item2).Any(o => o.Type == WorldObjectType.BoardStack),
+            "its output goes onto the belt leading away, even from the other end");
+        ClearArea(at.Item1 - 2, at.Item2, at.Item1 - 1, at.Item2); _o.SetFloor(at.Item1 + 2, at.Item2, null);
+        mill.Add(WorldObjectType.Log, 1);
+        _a.Held = null; _a.X = at.Item1; _a.Y = at.Item2 + 1; _a.Facing = Direction.North;
+        Check(Labels().Contains("PACK UP: EMPTY IT FIRST") && !Interactions.For(_a, _map, _o).Any(o => o.Label == "PACK UP" && !o.Off), "a loaded sawmill won't pack up, and says why");
+        Do("TAKE LOG");
+        _a.Held = null;
+        var pack = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == "PACK UP" && !o.Off);
+        Check(pack is { Hold: true }, "empty, it packs up (hold)");
+        pack?.Do();
+        Check(_a.Held == new Stack(WorldObjectType.SawmillKit) && _o.GetAll(at.Item1, at.Item2).Count == 0 && _o.GetAll(at.Item1 + 1, at.Item2).Count == 0 && !_o.IsSolid(at.Item1 + 1, at.Item2),
+            "packed: a sawmill kit in hand, both tiles clear");
+
+        // A hut someone lives in stays up.
+        ClearArea(kx, ky, kx + 7, ky + 3);
+        _a.X = bx; _a.Y = by + 1; _a.Facing = Direction.North; Give(WorldObjectType.HutKit);
+        Check(Do("PITCH HUT"), "pitch a 2x2 hut");
+        var hut = _o.GetAll(bx, by).FirstOrDefault(o => o.Type == WorldObjectType.Hut);
+        var hutAt = hut == null ? (-1, -1) : _o.AnchorOf(hut) ?? (-1, -1);
+        var oldBusy = Interactions.Busy;
+        var tenant = new Villager(new Microsoft.Xna.Framework.Vector2((kx + 6) * 16, (ky + 3) * 16), null, null);
+        tenant.Join(new Microsoft.Xna.Framework.Point(hutAt.Item1, hutAt.Item2));
+        Interactions.Busy = (o, p) => o.Type == WorldObjectType.Hut && tenant.Hut == new Microsoft.Xna.Framework.Point(p.X, p.Y) ? "SOMEONE LIVES HERE" : null;
+        _a.Held = null;
+        Check(Labels().Contains("PACK UP: SOMEONE LIVES HERE"), "a lived-in hut won't pack up");
+        Interactions.Busy = oldBusy;
+        Check(Do("PACK UP") && _a.Held == new Stack(WorldObjectType.HutKit), "an empty hut folds back into its kit");
+        ClearArea(kx, ky, kx + 7, ky + 3);
+
+        // What the table and forge make now: kits, not the structures.
+        Check(GameData.Stations["table"].Where(r => GameData.Info(r.Out).Builds != null).Select(r => GameData.NameOf(r.Out)).OrderBy(n => n)
+                .SequenceEqual(new[] { "furnace_kit", "hut_kit", "sawmill_kit", "shed_kit", "tannery_kit", "wheel_kit" })
+            && GameData.Stations["forge"].Any(r => r.Out == WorldObjectType.EngineKit),
+            "every big structure comes out of its station as a kit");
+    }
+
+    // An open patch of ground w x h (not solid, not water), its top-left corner.
+    private static (int X, int Y) FindOpenArea(int w, int h)
+    {
+        for (int y = 1; y < _map.Height - h; y++)
+            for (int x = 2; x < _map.Width - w; x++)
+            {
+                bool ok = true;
+                for (int yy = y; yy < y + h && ok; yy++)
+                    for (int xx = x; xx < x + w && ok; xx++)
+                        ok = !_map.IsSolid(xx, yy) && !Interactions.IsWater(_map, xx, yy) && _o.GetAll(xx, yy).Count == 0;
+                if (ok) return (x, y);
+            }
+        throw new Exception("no open area");
+    }
+
+    // Puts a big structure up the way a player would: holding its kit, standing beside a footprint
+    // near (x, y) that fits (and that `want` accepts), then building. Returns the anchor or (-1, -1).
+    private static (int X, int Y) BuildNear(WorldObjectType kit, int x, int y, Func<int, int, bool> want = null)
+    {
+        for (int r = 0; r <= 4; r++)
+            for (int ay = y - r; ay <= y + r; ay++)
+                for (int ax = x - r; ax <= x + r; ax++)
+                {
+                    if (Math.Max(Math.Abs(ax - x), Math.Abs(ay - y)) != r) continue;
+                    if (_map.IsSolid(ax, ay) || _o.IsSolid(ax, ay)) continue;
+                    foreach (var f in new[] { Direction.North, Direction.East, Direction.South, Direction.West })
+                    {
+                        _a.X = ax; _a.Y = ay; _a.Facing = f; Give(kit);
+                        var plan = Interactions.BuildSpot(_a, _map, _o);
+                        if (plan is not { Why: null } || (want != null && !want(plan.X, plan.Y))) continue;
+                        var opt = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Hold && !o.Off && (o.Label.StartsWith("BUILD ") || o.Label.StartsWith("PITCH ")));
+                        if (opt == null) continue;
+                        opt.Do();
+                        return (plan.X, plan.Y);
+                    }
+                }
+        _a.Held = null;
+        return (-1, -1);
+    }
+
+    private static Microsoft.Xna.Framework.Point FindWater()
+    {
+        for (int y = 2; y < 24; y++)
+            for (int x = 3; x < 38; x++)
+                if (Interactions.IsWater(_map, x, y) && !Interactions.IsWater(_map, x - 1, y) && !_map.IsSolid(x - 1, y) && !_map.IsSolid(x - 2, y)
+                    && !_map.IsSolid(x - 3, y) && !_map.IsSolid(x - 4, y) && !Interactions.IsWater(_map, x - 4, y))
+                    return new Microsoft.Xna.Framework.Point(x, y);
+        throw new Exception("no water");
+    }
+
+    // The first tile in row y west of water, with open ground for a few tiles west of it.
+    private static Microsoft.Xna.Framework.Point WaterEdgeInRow(int y)
+    {
+        for (int x = 8; x < 38; x++)
+            if (Interactions.IsWater(_map, x + 1, y) && Enumerable.Range(x - 8, 9).All(xx => !_map.IsSolid(xx, y) && !Interactions.IsWater(_map, xx, y)))
+                return new Microsoft.Xna.Framework.Point(x, y);
+        throw new Exception("no water edge in row " + y);
     }
 
     private static void Think(Villager v, float seconds)
@@ -409,5 +700,104 @@ public static class TechTreeSim
                     && Interactions.NextToWater(_map, x, y) && skip-- <= 0)
                     return (x, y);
         return (-1, -1);
+    }
+
+    // Generated worlds (World/WorldGen.cs), checked from the emitted map text alone over many
+    // seeds: same seed same world; keys before locks; every tier's resources somewhere a hammer
+    // gets you; the map loads; a wanderer can find a way in.
+    private static void WorldGenChecks()
+    {
+        Console.WriteLine("-- Worldgen");
+        var a = WorldGen.Generate(7); var b = WorldGen.Generate(7);
+        Check(a.Layer1.SequenceEqual(b.Layer1) && a.Layer0.SequenceEqual(b.Layer0), "the same seed makes the same world");
+        ClearAround(5, 16);
+        _o.TryPlace(5, 16, new WorldObject(WorldObjectType.Thicket, isNatural: true)); Face(5, 16);
+        Give(WorldObjectType.CrudeAxe);
+        Check(Do("CLEAR") && At(5, 16, WorldObjectType.Thicket) == null && CountAround(5, 16, WorldObjectType.Stick) == 0, "an axe clears a thicket clean away (no litter in the pass)");
+        ClearAround(5, 16);
+        _o.TryPlace(5, 16, new WorldObject(WorldObjectType.Stump, isNatural: true)); Face(5, 16);
+        Check(Do("GRUB OUT") && At(5, 16, WorldObjectType.Stump) == null, "an axe grubs out a stump: felled ground can be cleared");
+        Check(!WorldGen.Generate(8).Layer1.SequenceEqual(a.Layer1), "another seed makes another");
+        ClearAround(5, 16);
+        _o.TryPlace(5, 16, new WorldObject(WorldObjectType.Rockfall, isNatural: true)); Face(5, 16);
+        Give(WorldObjectType.Rope);
+        Check(!Labels().Any(l => l.StartsWith("BREAK") || l.StartsWith("LIFT") || l.StartsWith("PICK")), "a rockfall can't be lifted or broken by hand");
+        Give(WorldObjectType.StoneHammer);
+        var brk = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == "BREAK");
+        Check(brk?.Need == 3, "a hammer breaks a rockfall in 3 swings");
+        Do("BREAK");
+        Check(At(5, 16, WorldObjectType.Rockfall) == null && CountAround(5, 16, WorldObjectType.Stone) >= 2, "a broken rockfall leaves stone and an open way");
+
+        int seeds = 40, ok = 0, gated = 0, tiered = 0, loads = 0, arrive = 0;
+        var problems = new List<string>();
+        for (int seed = 1; seed <= seeds; seed++)
+        {
+            var w = WorldGen.Generate(seed);
+            int W = w.Layer1[0].Length, H = w.Layer1.Length;
+            char At(int x, int y) => x < 0 || y < 0 || x >= W || y >= H ? 'm' : w.Layer1[y][x];
+            bool Water(int x, int y) => x >= 0 && y >= 0 && x < W && y < H && w.Layer0[y][x] == 'w';
+            bool Open(int x, int y, int stage)
+            {
+                char c = At(x, y);
+                if (c == 'm' || c == 'M' || Water(x, y) || "CNAI".Contains(c)) return false;
+                if (c == 'T' || c == 'Z') return stage >= 1;
+                if (c == 'Q') return stage >= 2;
+                return true;
+            }
+            HashSet<(int, int)> Reach(int stage)
+            {
+                var seen = new HashSet<(int, int)> { (w.Spawn.X, w.Spawn.Y) };
+                var q = new Queue<(int, int)>(seen);
+                while (q.Count > 0)
+                {
+                    var (x, y) = q.Dequeue();
+                    foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                        if (Open(x + dx, y + dy, stage) && seen.Add((x + dx, y + dy))) q.Enqueue((x + dx, y + dy));
+                }
+                return seen;
+            }
+            int Near(HashSet<(int, int)> r, char c)
+            {
+                int n = 0;
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                        if (At(x, y) == c && (r.Contains((x, y)) || r.Contains((x + 1, y)) || r.Contains((x - 1, y)) || r.Contains((x, y + 1)) || r.Contains((x, y - 1)))) n++;
+                return n;
+            }
+            var r0 = Reach(0); var r1 = Reach(1); var r2 = Reach(2);
+            bool keys = Near(r0, 'S') >= 2 && Near(r0, 'F') >= 1 && Near(r1, 'S') + Near(r1, 'O') + Near(r1, 'B') >= 3;
+            if (keys) ok++; else problems.Add($"seed {seed}: keys");
+            // Gated: the axe and the hammer each open up ground that was shut.
+            if (r1.Count > r0.Count && r2.Count > r1.Count) gated++; else problems.Add($"seed {seed}: gates open nothing");
+            // Tiered: coal and iron only behind the rockfall or the thicket, never in the home side.
+            bool far = Near(r0, 'I') == 0 && Near(r2, 'I') >= 2 && Near(r2, 'A') >= 2 && Near(r2, 'C') >= 2 && Near(r2, 'N') >= 1 && Near(r2, 'Y') >= 3;
+            if (far) tiered++; else problems.Add($"seed {seed}: tiers");
+            try
+            {
+                var (map, spawn, _, objs) = MapLoader.Load(w.Layer0, w.Layer1, MapLoader.OverworldDefs);
+                loads++;
+                // A hut by the start, and a wanderer to walk in to it.
+                var om = new WorldObjectMap();
+                var solid = new Dictionary<char, WorldObjectType> { ['T'] = WorldObjectType.Tree, ['C'] = WorldObjectType.CopperVein, ['N'] = WorldObjectType.TinVein,
+                    ['A'] = WorldObjectType.CoalSeam, ['I'] = WorldObjectType.IronVein, ['Q'] = WorldObjectType.Rockfall, ['Z'] = WorldObjectType.Thicket };
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                        if (solid.TryGetValue(At(x, y), out var st)) om.TryPlace(x, y, new WorldObject(st, isNatural: true));
+                var hutAt = Enumerable.Range(0, 200).Select(i => new Point(w.Spawn.X - 6 + i % 14, w.Spawn.Y - 6 + i / 14))
+                    .Where(p => p != w.Spawn && Enumerable.Range(0, 4).All(k => !map.IsSolid(p.X + k % 2, p.Y - k / 2) && "TCNAIQ".IndexOf(At(p.X + k % 2, p.Y - k / 2)) < 0))
+                    .First();
+                bool placed = om.TryPlace(hutAt.X, hutAt.Y, new WorldObject(WorldObjectType.Hut));
+                var entry = Villager.Arrival(map, om, new List<Villager>(), w.Spawn);
+                if (entry is { } e && r2.Contains((e.X, e.Y))) arrive++;
+                else problems.Add($"seed {seed}: no way in for a wanderer (hut at {hutAt} placed={placed}, entry {entry})");
+            }
+            catch (Exception e) { problems.Add($"seed {seed}: load {e.Message}"); }
+        }
+        Check(ok == seeds, $"keys before locks: stick and flint at the start, stone within an axe's reach ({ok}/{seeds} seeds)");
+        Check(gated == seeds, $"the axe and then the hammer each open up new ground ({gated}/{seeds})");
+        Check(tiered == seeds, $"iron never at home; copper, tin, coal, iron and clay all reachable ({tiered}/{seeds})");
+        Check(loads == seeds, $"every world loads as a map ({loads}/{seeds})");
+        Check(arrive == seeds, $"a wanderer can always walk in to a hut by the start ({arrive}/{seeds})");
+        foreach (var p in problems.Take(8)) Console.WriteLine("   " + p);
     }
 }

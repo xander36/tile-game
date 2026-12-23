@@ -41,18 +41,28 @@ public static class MapLoader
             // floor row directly in front of a wall so the wall's base/shadow reads as bleeding
             // onto the tile the player stands on, instead of the wall just stopping flat.
             ['j'] = new(new Rectangle(96,  0, 16, 16), IsSolid: false),
+            // Natural rock (generated worlds, World/WorldGen.cs): m = the top, M = the face, used
+            // where open ground lies directly below. Drawn by tools/quarter_art.py in both styles.
+            ['m'] = new(new Rectangle(32, 16, 16, 16), IsSolid: true,
+                        Variants: new[] { new Rectangle(32, 16, 16, 16), new Rectangle(64, 16, 16, 16), new Rectangle(80, 0, 16, 16) }),
+            ['M'] = new(new Rectangle(48, 16, 16, 16), IsSolid: true),
         };
 
     private static readonly char[] GrassVariants = { 'f', 'g', 'h', 'i' };
 
     private static readonly HashSet<char> EnemyChars = new() { 'o', '0', 'r', 'R', 'V' };   // V = a wandering villager
-    private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F', 'B', 'G', 'E', 'Y', 'O', 'C', 'N', 'K' };
+    private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F', 'B', 'G', 'E', 'Y', 'O', 'C', 'N', 'K', 'A', 'I', 'H', 'Q', 'Z' };
 
     public static (TileMap Map, Vector2 PlayerSpawn, IReadOnlyList<EnemySpawn> Enemies, IReadOnlyList<ObjectSpawn> Objects) Load(
         string directory, IReadOnlyDictionary<char, TileDefinition> defs)
     {
-        var l0Lines = File.ReadAllLines(Path.Combine(directory, "layer0.txt"));
-        var l1Lines = File.ReadAllLines(Path.Combine(directory, "layer1.txt"));
+        return Load(File.ReadAllLines(Path.Combine(directory, "layer0.txt")), File.ReadAllLines(Path.Combine(directory, "layer1.txt")), defs);
+    }
+
+    // The same from lines in memory (a generated world).
+    public static (TileMap Map, Vector2 PlayerSpawn, IReadOnlyList<EnemySpawn> Enemies, IReadOnlyList<ObjectSpawn> Objects) Load(
+        string[] l0Lines, string[] l1Lines, IReadOnlyDictionary<char, TileDefinition> defs)
+    {
 
         int height = Math.Min(l0Lines.Length, l1Lines.Length);
         int width  = l0Lines.Concat(l1Lines).Max(l => l.Length);

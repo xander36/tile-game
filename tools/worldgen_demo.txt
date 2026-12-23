@@ -1,0 +1,39 @@
+# A generated world (seed 1): tool carry and swing, the beast, and the gates between the zones.
+#   cd TileGame && NP_WORLD=gen NP_SEED=1 NP_STYLE=blend NP_SCRIPT=../tools/worldgen_demo.txt NP_RECORD=/tmp/worldgen.mp4 dotnet run
+# Coordinates are seed 1's (World/WorldGen.cs is deterministic per seed).
+
+wait 1.0
+caption A NEW WORLD FROM A SEED
+wait 2.4
+caption SMALL THINGS GO IN THE CORNER SLOT, NOT ON YOUR BODY
+goto 21 19 N
+wait 0.4
+act PICK
+wait 1.6
+goto 21 20 S
+wait 0.4
+act COMBINE_CRUDE
+caption A TOOL RESTS ON YOUR SHOULDER AS YOU WALK
+wait 0.8
+goto 23 24 E
+caption AND SWINGS WHEN YOU PUT IT TO WORK
+wait 0.4
+act CHOP 3
+wait 1.6
+caption ONE ANIMAL, THE BEAST: IT SHIES FROM A BLADE
+goto 21 24 S
+wait 2.8
+caption THE WAY EAST IS CHOKED WITH THICKET: AN AXE CLEARS IT
+goto 34 11 E
+act CLEAR 2
+wait 0.5
+goto 34 12 E
+act CLEAR 2
+wait 0.6
+caption THE MIDDLE LANDS: COPPER AND TIN AT THE CLIFF FEET
+goto 40 8
+goto 46 5 E
+caption DEEPER IN, A ROCKFALL: A HAMMER BREAKS IT. COAL AND IRON LIE BEYOND
+wait 3.5
+caption
+end

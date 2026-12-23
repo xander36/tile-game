@@ -42,6 +42,96 @@ public static class Automation
         _beltClock += dt;
         if (_beltClock >= 0.5f) { _beltClock -= 0.5f; MoveBelts(map, objects); }
         MoveMinecarts(map, objects, dt);
+        Networks.Tick(map, objects, dt);
+        MoveAnimals(map, objects, dt);
+        Respawn(objects, dt);
+    }
+
+    // ------------------------------------------------------------------ animals
+
+    // Set by the game: the player's tile and what they hold, so a beast can shy from a blade.
+    public static Func<Point?> PlayerTile;
+    public static Func<WorldObjectType?> PlayerHeld;
+    private static readonly Random Rng = new(11);
+
+    // Animals step one tile at a time around where they were born, pausing to graze. One that
+    // shies from what the player holds (a beast, from an axe or blade) bolts away when they come
+    // within two tiles; a hit stuns it for a second, and it calms down a few seconds after.
+    private static bool Shies(ObjectInfo info) =>
+        info.Shies.Length > 0 && PlayerHeld?.Invoke() is { } h && info.Shies.Any(GameData.Info(h).Has);
+
+    private static void MoveAnimals(TileMap map, WorldObjectMap objects, float dt)
+    {
+        foreach (var (x, y, o) in objects.AllObjects().Where(p => p.Obj.Info.Wanders > 0).ToList())
+        {
+            var info = o.Info;
+            o.Home ??= new Point(x, y);
+            if (o.Hits > 0 && (o.Timer += dt) > 3f) { o.Hits = 0; o.Timer = 0; }
+            if (o.Shake > 0) { o.Clock = 1f; o.Timer = 0; continue; }
+            bool scared = false;
+            (int, int) away = (0, 0);
+            if (o.Hits == 0 && Shies(info) && PlayerTile?.Invoke() is { } p && Math.Abs(p.X - x) + Math.Abs(p.Y - y) <= 2)
+            {
+                scared = true;
+                away = (Math.Sign(x - p.X), Math.Sign(y - p.Y));
+            }
+            o.Clock -= dt * (scared ? 3f : 1f);
+            if (o.Clock > 0) continue;
+            o.Clock = info.Wanders * (0.6f + (float)Rng.NextDouble() * 0.8f);
+            if (!scared && Rng.NextDouble() < 0.35) continue;                    // stand and graze
+
+            var dirs = new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }.OrderBy(_ => Rng.Next()).ToList();
+            if (scared) dirs = dirs.OrderByDescending(d => d.Item1 * away.Item1 + d.Item2 * away.Item2).ToList();
+            int leash = scared ? 7 : 4;
+            foreach (var (dx, dy) in dirs)
+            {
+                int nx = x + dx, ny = y + dy;
+                if (Math.Abs(nx - o.Home.Value.X) + Math.Abs(ny - o.Home.Value.Y) > leash) continue;
+                if (map.IsSolid(nx, ny) || objects.GetAll(nx, ny).Count > 0 || Interactions.Occupied(nx, ny)) continue;
+                if (objects.Floor(nx, ny) is { } f && !f.Info.Natural) continue;     // keeps off fields, rail, belts
+                objects.Remove(x, y, o);
+                if (!objects.TryPlace(nx, ny, o)) { objects.TryPlace(x, y, o); break; }
+                o.Slide = new Vector2(-dx, -dy) * TileMap.TileSize;
+                o.Dir = dx > 0 ? Direction.East : dx < 0 ? Direction.West : o.Dir;
+                break;
+            }
+        }
+    }
+
+    // Natural animals come back: where one was found at the start, a new one turns up a while
+    // after the count of its kind drops (hunted, or haltered into a pack animal) -- never in view
+    // of the player.
+    private static readonly List<(WorldObjectType Type, int X, int Y)> Spawners = new();
+    private static readonly Dictionary<WorldObjectType, float> RespawnClock = new();
+    private static WorldObjectMap _spawnMap;
+
+    public static void RegisterSpawners(WorldObjectMap objects)
+    {
+        Spawners.Clear(); RespawnClock.Clear();
+        _spawnMap = objects;
+        foreach (var (x, y, o) in objects.AllObjects())
+            if (o.IsNatural && o.Info.Respawn > 0) Spawners.Add((o.Type, x, y));
+    }
+
+    private static void Respawn(WorldObjectMap objects, float dt)
+    {
+        if (objects != _spawnMap) return;
+        foreach (var group in Spawners.GroupBy(s => s.Type))
+        {
+            var type = group.Key;
+            int live = objects.AllObjects().Count(p => p.Obj.Type == type);
+            if (live >= group.Count()) { RespawnClock[type] = 0; continue; }
+            float t = RespawnClock.GetValueOrDefault(type) + dt;
+            RespawnClock[type] = t;
+            if (t < GameData.Info(type).Respawn) continue;
+            var me = PlayerTile?.Invoke();
+            foreach (var (_, x, y) in group)
+            {
+                if (me is { } p && Math.Abs(p.X - x) + Math.Abs(p.Y - y) < 9) continue;
+                if (objects.GetAll(x, y).Count > 0 || Interactions.Occupied(x, y)) continue;
+                if (objects.TryPlace(x, y, new WorldObject(type, isNatural: true))) { RespawnClock[type] = 0; break; }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ belts

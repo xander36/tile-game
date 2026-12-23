@@ -61,27 +61,20 @@ caption THEY USE THE SAME ONE-HAND RULES AS YOU
 wait 3.0
 
 caption RIPE GRAIN: HARVEST BY HAND
-walk W 6
-walk N 9
-walk E 1
-walk N 2
-face W
+goto 20 12 S
 wait 0.4
-press E
+act HARVEST
 wait 1.0
 
 caption A WANDERER. Q CYCLES WHAT YOU CAN DO
-walk S 1
-face E
+goto 21 13 E
 wait 1.0
 press Q
 wait 0.9
 press Q
 wait 0.9
-press Q
-wait 0.9
-caption OFFER WHEAT: RECRUITED
-press E
+caption A FREE HUT NEARBY: OFFER WHEAT TO RECRUIT
+act OFFER
 wait 2.0
 caption
 wait 1.0

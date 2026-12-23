@@ -1,0 +1,22 @@
+{
+  "_about": "Sound events -> clips (one picked at random) and volume. Every clip is CC0 (public domain); sources in ART_PROVENANCE.md. Core/Sfx.cs plays them; Game1 maps game events to these names.",
+  "events": {
+    "swing":     {"volume": 0.30, "files": ["rpg_swing", "rpg_swing2", "rpg_swing3"]},
+    "hit_wood":  {"volume": 0.55, "files": ["c100_wooden_01", "c100_wooden_02", "c100_wooden_03"]},
+    "hit_stone": {"volume": 0.45, "files": ["c100_tools_01", "c100_tools_02", "c100_tools_03"]},
+    "hit_soft":  {"volume": 0.45, "files": ["rpg_cloth-heavy"]},
+    "beast":     {"volume": 0.30, "files": ["rpg_mnstr1", "rpg_mnstr2", "rpg_mnstr3"]},
+    "pickup":    {"volume": 0.45, "files": ["rpg_cloth"]},
+    "drop":      {"volume": 0.45, "files": ["rpg_wood-small"]},
+    "combine":   {"volume": 0.45, "files": ["rpg_wood-small", "rpg_cloth-heavy"]},
+    "build":     {"volume": 0.55, "files": ["c100_door_close_01", "c100_slam_04"]},
+    "strike":    {"volume": 0.45, "files": ["rpg_metal-small1"]},
+    "water":     {"volume": 0.60, "files": ["c100_splash_01", "c100_splash_02"]},
+    "eat":       {"volume": 0.45, "files": ["c100_plop_01"]},
+    "talk":      {"volume": 0.40, "files": ["rpg_interface3"]},
+    "ui":        {"volume": 0.25, "files": ["rpg_interface1"]},
+    "goal":      {"volume": 0.40, "files": ["c100_bell_01"]},
+    "hurt":      {"volume": 0.55, "files": ["c100_hit_03"]},
+    "enemy":     {"volume": 0.45, "files": ["rpg_bite-small"]}
+  }
+}

@@ -1,0 +1,38 @@
+# Tiers 2-4 running together in the demo settlement.
+#   cd TileGame && NP_DEMO=village NP_WARP=29,18 NP_STYLE=blend NP_SCRIPT=../tools/industry_demo.txt NP_RECORD=/tmp/industry.mp4 dotnet run
+
+caption A STEAM ENGINE BY THE STREAM: COLD
+face W
+act DROP
+wait 1.2
+goto 30 18 E
+act PICK
+wait 0.6
+caption COAL IN, WATER BESIDE IT: FIRED
+goto 32 18 N
+wait 0.6
+act LOAD
+wait 2.2
+caption THE SHAFT CARRIES ITS POWER TO THE FURNACE
+goto 26 16 W
+wait 5.5
+caption PIPED WATER FILLS THE TANNERY BY ITSELF
+goto 21 15 N
+wait 3.5
+caption A FARMER REAPS, AND THE CROP REPLANTS
+goto 19 12 S
+wait 5
+caption LEAD A PACK GOAT: IT CARRIES TWO LOADS
+goto 25 19 N
+wait 0.4
+act LEAD
+wait 0.4
+walk W 3
+act UNHITCH
+wait 1.5
+caption A MINER WORKS THE QUARRY WITH A PICK
+goto 12 18 W
+wait 5
+caption
+wait 0.5
+end

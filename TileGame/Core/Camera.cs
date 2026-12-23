@@ -5,7 +5,7 @@ namespace TileGame.Core;
 
 public class Camera
 {
-    public Vector2 Position { get; private set; }
+    public Vector2 Position { get; set; }
 
     // worldSize (pixels), when given, keeps the view inside the map: it stops at the edges, and a
     // map smaller than the view on an axis is centred on that axis instead.

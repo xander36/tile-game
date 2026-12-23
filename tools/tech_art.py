@@ -266,28 +266,6 @@ def forge():
     return cv
 
 
-def sawmill():
-    """A timber frame over a log bed, a big bronze blade standing in the middle."""
-    cv = Canvas(16, 20)
-    ground_shadow(cv, 8.8, 18.2, 7.8, 1.8)
-    bed = {(x, y) for x in range(0, 16) for y in range(13, 18)}
-    for (x, y) in bed:
-        cv.put(x, y, WOOD['ramp'][3] if y == 13 else WOOD['ramp'][1] if y < 16 else WOOD['ramp'][0])
-    outline_shape(cv, bed, WOOD)
-    blade = ellipse_cells(8, 10, 5, 5, 16, 20)
-    for (x, y) in blade:
-        a = math.atan2(y + .5 - 10, x + .5 - 8)
-        r = math.hypot(x + .5 - 8, y + .5 - 10)
-        c = BRONZE['ramp'][3] if r < 1.5 else BRONZE['ramp'][2] if (a * 4 / math.pi) % 2 < 1 else BRONZE['ramp'][1]
-        if r > 4.2:
-            c = BRONZE['ramp'][0] if (int(a * 8 / math.pi)) % 2 else BRONZE['ramp'][3]   # teeth
-        cv.put(x, y, c)
-    for y in range(2, 13):                                                      # frame posts
-        for x in (0, 15):
-            cv.put(x, y, BARK['ramp'][1] if x == 0 else BARK['ramp'][0])
-    for x in range(0, 16):
-        cv.put(x, 2, BARK['ramp'][2]); cv.put(x, 3, BARK['ramp'][0])
-    return cv
 
 
 def cart():
@@ -312,47 +290,8 @@ def cart():
     return cv
 
 
-def storage_shed():
-    """An open-fronted plank shed under a sloped roof, four bays divided by posts."""
-    cv = Canvas(16, 20)
-    ground_shadow(cv, 8.8, 18.2, 7.8, 1.8)
-    roof = {(x, y) for y in range(2, 8) for x in range(0, 16)}
-    for (x, y) in roof:
-        cv.put(x, y, WOOD['ramp'][3] if y < 4 else WOOD['ramp'][2] if (x + y) % 4 else WOOD['ramp'][1])
-    outline_shape(cv, roof, WOOD)
-    for y in range(8, 18):
-        for x in range(1, 15):
-            cv.put(x, y, WOOD['outline'] if y < 10 else BARK['ramp'][0])      # deep shade inside
-    for x in (1, 5, 10, 14):
-        for y in range(8, 18):
-            cv.put(x, y, BARK['ramp'][2] if x < 8 else BARK['ramp'][1])
-    for x in range(1, 15):
-        cv.put(x, 17, WOOD['ramp'][1])
-    return cv
 
 
-def water_wheel():
-    """An undershot wheel: rim, eight paddles, hub on a timber axle frame."""
-    cv = Canvas(16, 20)
-    ground_shadow(cv, 8.8, 18.2, 7.6, 1.6)
-    cx, cy = 8, 11
-    for (x, y) in ellipse_cells(cx, cy, 7.4, 7.4, 16, 20):
-        r = math.hypot(x + .5 - cx, y + .5 - cy)
-        a = math.atan2(y + .5 - cy, x + .5 - cx)
-        spoke = abs(((a * 4 / math.pi) + 0.5) % 1 - 0.5) < 0.16
-        if r > 6.2:
-            c = WOOD['ramp'][1] if spoke else WOOD['outline']                 # paddles on the rim
-        elif r > 5.3:
-            c = WOOD['ramp'][3] if y < cy else WOOD['ramp'][2]
-        elif spoke or r < 1.4:
-            c = WOOD['ramp'][2] if y < cy else WOOD['ramp'][1]
-        else:
-            continue
-        cv.put(x, y, c)
-    cv.put(cx, cy, IRON['ramp'][3]); cv.put(cx - 1, cy, IRON['ramp'][1])
-    for y in range(cy, 19):
-        cv.put(1, y, BARK['ramp'][1]); cv.put(14, y, BARK['ramp'][0])
-    return cv
 
 
 def minecart():
@@ -558,9 +497,685 @@ def belt_sheet():
     return with_icon(sheet, belt_icon())
 
 
+# ------------------------------------------------------------------ tier 1-4 expansion
+
+HIDE = pal('2e1e14', '5e4430', '7e5e40', '9c7a56', 'b4946c')
+LINEN = pal('3a3830', '6a665a', '8e8a7a', 'aaa694', 'c4c0ac')
+STEEL = pal('22262e', '3e444e', '5e6670', '8a929c', 'b0b8c0')
+MEAT = pal('3a1414', '6e2a26', '9a4038', 'b45c50', 'c87c6c')
+ROAST = pal('2e1a10', '5a3420', '7e4c2c', 'a06a3c', 'bc8a54')
+BRICK = pal('2e1a14', '5a3024', '7a4430', '965a3e', 'ac7050')
+COAL = (hexc('121214'), hexc('2c2c32'), hexc('7a808c'))
+RUST = (hexc('3e2016'), hexc('8a4a30'), hexc('c47c56'))
+
+
+ROCKP = ROCK                      # the boulders' stone
+BEAST = HIDE      # its own pelt: a hide off the beast is the same browns
+
+
+def beast():
+    """The one animal: a stocky grazer, side-on and facing west (the engine flips it east).
+    Shaggy dun coat with a dark ridge from poll to tail, a deep barrel, head on a short thick
+    neck, small rounded ears, no horns or antlers -- a beast, not any one animal."""
+    p = BEAST
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 9.0, 14.6, 6.6, 1.4)
+    rows = {4: (2, 3), 5: (1, 4), 6: (0, 5), 7: (0, 6), 8: (0, 6),       # head and neck
+            9: (1, 15), 10: (3, 15), 11: (5, 14)}                         # barrel (from row 9 down)
+    body = {(x, y) for y, (a, b) in rows.items() for x in range(a, b + 1)}
+    body |= {(x, y) for y in (7, 8) for x in range(6, 15)} | {(x, 6) for x in range(7, 14)}
+    body -= {(0, 7), (1, 9), (2, 9)}                                     # under the jaw
+    blob(cv, body, p, 81, 0.16)
+    for (x, y) in body:
+        if noise(x, y, 82) > 0.82 and x > 5:
+            cv.put(x, y, p['ramp'][1])                                   # tufts in the coat
+    outline_shape(cv, body, p)
+    for x in range(4, 14):                                               # the dark ridge along the back
+        y = min(yy for (xx, yy) in body if xx == x)
+        cv.put(x, y, p['outline']); cv.put(x, y + 1, p['ramp'][0])
+    for x in (6, 7, 9, 10, 12, 13):                                      # shaggy fringe under the belly
+        cv.put(x, 12, p['ramp'][0] if x % 3 else p['outline'])
+    for x in (6, 8, 12, 14):                                             # legs, dark hooves
+        for y in range(12, 15):
+            cv.put(x, y, p['outline'] if y == 14 else p['ramp'][1])
+    cv.put(15, 11, p['outline']); cv.put(15, 12, p['ramp'][0])          # tail tuft
+    cv.put(3, 3, p['outline']); cv.put(4, 4, p['ramp'][0])               # a small round ear
+    cv.put(2, 5, p['outline'])                                           # eye
+    cv.put(0, 7, p['outline']); cv.put(0, 8, p['outline']); cv.put(1, 8, p['ramp'][3])   # blunt muzzle
+    return cv
+
+
+def pack_beast():
+    """The same beast in a rope halter with a woven pannier slung over its back."""
+    cv = beast()
+    top = 7
+    for x in range(8, 14):
+        for y in range(top, top + 5):
+            c = FIBER['ramp'][3] if (x + y) % 2 else FIBER['ramp'][2]
+            if y == top + 4 or x in (8, 13):
+                c = FIBER['outline']
+            cv.put(x, y, c)
+    for x in range(9, 13):
+        cv.put(x, top, LASHING[0])                           # the strap over the top
+    for (x, y) in ((1, 7), (2, 7), (3, 7), (4, 6), (5, 6)):
+        cv.put(x, y, LASHING[1])                             # halter
+    return cv
+
+
+def thicket():
+    """A pass choked with brush: low, dense, thorny scrub filling the tile -- darker and wider than
+    any tree's crown, bare twigs poking out. An axe clears it."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.4, 14.2, 7.8, 1.6)
+    scrub = pal('17231a', '213322', '2d4529', '3b5832', '4c6a3c')
+    clumps = [(4.2, 10.4, 3.6, 3.2, 101), (11.4, 10.8, 3.8, 3.0, 102), (7.8, 7.0, 4.4, 3.4, 103), (2.8, 6.4, 2.4, 2.2, 104), (13.2, 6.2, 2.4, 2.4, 105)]
+    for (cx, cy, rx, ry, seed) in clumps:
+        blob(cv, ellipse_cells(cx, cy, rx, ry), scrub, seed, 0.45)
+    for (x, y) in ((1, 3), (2, 4), (14, 2), (13, 3), (8, 2), (8, 3), (15, 9), (0, 9), (6, 13), (10, 13)):
+        cv.put(x, y, BARK['ramp'][1])                            # bare thorny twigs
+    for (x, y) in ((5, 8), (10, 6), (12, 11), (3, 11), (8, 10)):
+        cv.put(x, y, scrub['ramp'][-1])                          # a few lit leaves
+    return cv
+
+
+def rockfall():
+    """A pass choked with fallen rock: several stones jammed together filling the tile, wider and
+    more broken than a boulder, too heavy to lift -- a hammer breaks it up."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.4, 14.2, 7.8, 1.6)
+    rocks = [(4.6, 10.6, 3.6, 3.0, 91), (11.2, 11.0, 3.8, 2.8, 92), (8.0, 6.8, 4.2, 3.4, 93), (13.4, 6.6, 2.2, 2.2, 94), (2.6, 6.2, 2.0, 1.8, 95)]
+    for (cx, cy, rx, ry, seed) in rocks:
+        cells = ellipse_cells(cx, cy, rx, ry)
+        blob(cv, cells, ROCKP, seed, 0.25)
+    for (x, y) in ((7, 9), (8, 10), (8, 11), (12, 8), (5, 7)):
+        cv.put(x, y, ROCKP['outline'])                           # cracks between the stones
+    return cv
+
+
+def hide():
+    """A rolled pelt tied with cord: carried overhead like a log."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.0, 7.6, 1.6)
+    roll = {(x, y) for x in range(2, 15) for y in range(7, 13)}
+    blob(cv, roll, HIDE, 71, 0.25)
+    for (x, y) in roll:
+        if noise(x, y, 72) > 0.78:
+            cv.put(x, y, HIDE['ramp'][-1])                    # fur tufts catching light
+    face = ellipse_cells(3.5, 10, 2.2, 3.1)
+    for (x, y) in face:
+        r = math.hypot(x + .5 - 3.5, (y + .5 - 10) / 1.4)
+        cv.put(x, y, HIDE['ramp'][1] if int(r * 2.2) % 2 else HIDE['ramp'][3])   # the curl of the roll
+    for y in range(7, 13):
+        cv.put(9, y, LASHING[1]); cv.put(12, y, LASHING[1])
+    outline_shape(cv, roll | face, HIDE)
+    return cv
+
+
+def meat(p, seed, bone=True):
+    cv = Canvas(8, 8)
+    body = ellipse_cells(4.4, 4.4, 3.2, 2.6, 8, 8)
+    blob(cv, body, p, seed, 0.2)
+    if bone:
+        for (x, y) in ((0, 2), (1, 2), (1, 3)):
+            cv.put(x, y, CUT[3])
+        cv.put(0, 1, CUT[2])
+    return cv
+
+
+def leather():
+    """A folded square of tanned hide."""
+    cv = Canvas(8, 8)
+    sq = {(x, y) for x in range(1, 7) for y in range(2, 7)}
+    blob(cv, sq, HIDE, 74, 0.1)
+    for x in range(1, 7):
+        cv.put(x, 4, HIDE['ramp'][1])                        # the fold
+    cv.put(2, 2, HIDE['ramp'][-1])
+    return cv
+
+
+def cloth():
+    """Woven cloth folded in a short stack, the top fold lit, edges showing the layers."""
+    cv = Canvas(8, 8)
+    cells = set()
+    for k, y0 in enumerate((5, 3, 1)):
+        for y in (y0, y0 + 1):
+            for x in range(1 + (k == 2), 7 - (k == 1)):
+                cells.add((x, y))
+                cv.put(x, y, LINEN['ramp'][3] if y == y0 else LINEN['ramp'][1])
+    outline_shape(cv, cells, LINEN)
+    cv.put(3, 1, LINEN['ramp'][-1]); cv.put(4, 1, LINEN['ramp'][-1])
+    return cv
+
+
+def waterskin(full):
+    cv = Canvas(8, 8)
+    body = ellipse_cells(4, 5, 3.2 if full else 2.6, 2.6 if full else 1.8, 8, 8) | {(3, 1), (4, 1), (3, 2), (4, 2)}
+    blob(cv, body, HIDE, 76, 0.1)
+    cv.put(3, 1, LASHING[1]); cv.put(4, 1, LASHING[1])
+    if full:
+        cv.put(3, 4, WATER[2]); cv.put(2, 5, WATER[1])        # wet sheen
+    return cv
+
+
+def water_drop():
+    cv = Canvas(8, 8)
+    drop = {(4, 1), (3, 2), (4, 2), (3, 3), (4, 3), (5, 3)} | ellipse_cells(4, 5, 2.4, 2.2, 8, 8)
+    for (x, y) in drop:
+        cv.put(x, y, WATER[1])
+    outline_shape(cv, drop, dict(outline=WATER[0], ramp=WATER))
+    cv.put(3, 4, WATER[2])
+    return cv
+
+
+def coal():
+    cv = Canvas(8, 8)
+    body = ellipse_cells(4, 4.8, 3.2, 2.6, 8, 8)
+    for (x, y) in body:
+        cv.put(x, y, COAL[1] if (x + y) % 3 else COAL[0])
+    outline_shape(cv, body, dict(outline=COAL[0], ramp=[COAL[0]]))
+    cv.put(3, 3, COAL[2]); cv.put(5, 5, COAL[2])              # glassy facets
+    return cv
+
+
+def iron_ore():
+    return pebble(ROCK, 9, {(3, 3): RUST[1], (4, 4): RUST[2], (5, 5): RUST[1], (2, 5): RUST[0]})
+
+
+def hut_kit():
+    """Poles and a rolled cloth cover lashed into one load."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.0, 7.6, 1.6)
+    for k, y in enumerate((8, 10, 12)):
+        for x in range(1, 16):
+            cv.put(x, y, WOOD['ramp'][3] if k == 0 else WOOD['ramp'][2]); cv.put(x, y + 1, WOOD['ramp'][0])
+    roll = {(x, y) for x in range(3, 13) for y in range(5, 9)}
+    for (x, y) in roll:
+        cv.put(x, y, LINEN['ramp'][3] if y == 5 else LINEN['ramp'][2])
+    outline_shape(cv, roll, LINEN)
+    for y in range(5, 14):
+        cv.put(5, y, LASHING[1]); cv.put(11, y, LASHING[1])
+    return cv
+
+
+
+
+
+
+def loom():
+    """An upright frame loom: two posts, a beam, warp threads, woven cloth rolled at the bottom."""
+    cv = Canvas(16, 20)
+    ground_shadow(cv, 8.8, 18.2, 7.8, 1.8)
+    for y in range(2, 18):
+        cv.put(1, y, BARK['ramp'][2]); cv.put(2, y, BARK['ramp'][0])
+        cv.put(13, y, BARK['ramp'][2]); cv.put(14, y, BARK['ramp'][0])
+    for x in range(1, 15):
+        cv.put(x, 2, WOOD['ramp'][3]); cv.put(x, 3, WOOD['ramp'][1])
+    for x in range(3, 13):
+        for y in range(4, 10):
+            if x % 2 == 1:
+                cv.put(x, y, FIBER['ramp'][3])               # warp
+    for x in range(3, 13):
+        for y in range(10, 14):
+            cv.put(x, y, LINEN['ramp'][3] if (x + y) % 2 else LINEN['ramp'][2])   # woven
+        cv.put(x, 14, LINEN['ramp'][1]); cv.put(x, 15, LINEN['outline'])
+    for x in range(3, 13):
+        cv.put(x, 9, WOOD['ramp'][2])                        # the beater bar
+    return cv
+
+
+
+
+
+
+def net_sheet(kind):
+    """128x72: 16 mask frames dry/still (left 64) and wet/turning (right 64), icon row below.
+    pipe: a copper run with collars at joints; wet shows water through slots along the top.
+    shaft: an iron rod on low timber bearings; turning shows the light flick along it."""
+    sheet = Image.new('RGBA', (128, 72))
+    for live in (0, 1):
+        for mask in range(16):
+            cv = Canvas(16, 16)
+            dirs = [d for d, bit in (('N', 1), ('E', 2), ('S', 4), ('W', 8)) if mask & bit]
+            if len(dirs) <= 1:
+                dirs = ['N', 'S'] if dirs and dirs[0] in 'NS' else ['E', 'W']
+            for d in dirs:
+                for j in range(0, 9):
+                    for t in range(4 if kind == 'pipe' else 2):
+                        o = 6 + t if kind == 'pipe' else 7 + t
+                        x, y = {'N': (o, j), 'S': (o, 15 - j), 'W': (j, o), 'E': (15 - j, o)}[d]
+                        if kind == 'pipe':
+                            ramp = COPPER['ramp']
+                            c = [ramp[3], ramp[2], ramp[1], COPPER['outline']][t]
+                            if live and t == 1 and j % 3 == 1:
+                                c = WATER[2]
+                        else:
+                            c = IRON['ramp'][3] if t == 0 else IRON['ramp'][0]
+                            if live and t == 0 and j % 3 == 0:
+                                c = IRON['ramp'][1]
+                        cv.put(x, y, c)
+            if kind == 'pipe':
+                for x in range(5, 11):
+                    for y in range(5, 11):
+                        cv.put(x, y, COPPER['ramp'][3] if y == 5 else COPPER['ramp'][2] if y < 9 else COPPER['ramp'][1])
+                outline_shape(cv, {(x, y) for x in range(5, 11) for y in range(5, 11)}, COPPER)
+            else:
+                for (bx, by) in ((6, 6), (6, 7), (9, 6), (9, 7), (6, 8), (9, 8)):
+                    cv.put(bx, by, WOOD['ramp'][2])
+                for x in range(6, 10):
+                    cv.put(x, 9, WOOD['ramp'][0])
+            sheet.alpha_composite(cv.image(), (live * 64 + (mask % 4) * 16, (mask // 4) * 16))
+    icon = Canvas(8, 8)
+    for i, y in enumerate((2, 5)):
+        for x in range(0, 8):
+            if kind == 'pipe':
+                icon.put(x, y, COPPER['ramp'][3]); icon.put(x, y + 1, COPPER['ramp'][1])
+            else:
+                icon.put(x, y, IRON['ramp'][3]); icon.put(x, y + 1, IRON['ramp'][0])
+    for y in range(2, 8):
+        icon.put(3, y, LASHING[1])
+    sheet.alpha_composite(icon.image(), (0, 64))
+    return sheet
+
+
+
+# ------------------------------------------------------------------ big structures and their kits
+# Anything you can't carry whole stands on more than one tile (2x1 or 2x2; the engine anchors it at
+# its bottom-left tile). Each sprite is footprint-wide and as tall as the footprint plus whatever
+# rises above it. To move one you PACK UP into a one-tile kit, drawn below as a lashed load.
+
+def log_course(cv, x0, x1, y, seed):
+    """One log of a wall, two px tall: lit top, dark underside, a cut end at each side."""
+    for x in range(x0, x1 + 1):
+        n = noise(x, y, seed)
+        cv.put(x, y, BARK['ramp'][3] if n > .72 else BARK['ramp'][2])
+        cv.put(x, y + 1, BARK['ramp'][1] if n > .35 else BARK['ramp'][0])
+    for xx in (x0, x1):
+        cv.put(xx, y, CUT[2]); cv.put(xx, y + 1, CUT[0])
+
+
+def post(cv, x, y0, y1, lit=True):
+    for y in range(y0, y1 + 1):
+        cv.put(x, y, BARK['ramp'][2] if lit else BARK['ramp'][0])
+        cv.put(x + 1, y, BARK['ramp'][1] if lit else BARK['outline'])
+
+
+def hut():
+    """2x2. A low log-walled lodge under a stitched cloth roof, poles crossed at both ridge ends."""
+    cv = Canvas(32, 40)
+    ground_shadow(cv, 16.5, 38.4, 16, 2)
+    wall = {(x, y) for x in range(2, 30) for y in range(26, 38)}
+    for y in range(26, 38, 2):
+        log_course(cv, 2, 29, y, 101 + y)
+    outline_shape(cv, wall, BARK)
+    roof = set()
+    for y in range(8, 27):
+        k = (y - 8) * 7 / 18
+        for x in range(int(6 - k), int(26 + k + 0.999)):
+            roof.add((x, y))
+    for (x, y) in roof:
+        v = 3 if y < 12 else 2 if y < 20 else 1
+        c = LINEN['ramp'][v]
+        if (y - 8) % 5 == 4:
+            c = LINEN['ramp'][v - 1]                          # seams across the cover
+        if (x - 3) % 9 == 0 and y > 9:
+            c = LINEN['ramp'][max(0, v - 1)]                  # stitched panels
+        cv.put(x, y, c)
+    for x in range(7, 25):
+        cv.put(x, 8, LINEN['ramp'][-1])                       # the ridge catches the light
+    back = {(x, y) for x in range(8, 24) for y in (6, 7)}
+    for (x, y) in back:
+        cv.put(x, y, LINEN['ramp'][1])
+    outline_shape(cv, roof | back, LINEN)
+    for x in range(1, 31):
+        cv.put(x, 26, LINEN['outline'])                       # eave shadow on the wall
+    for (x, y) in ((15, 11), (16, 11), (15, 12), (16, 12)):
+        cv.put(x, y, LINEN['outline'])                        # smoke hole
+    for (dx, dy) in ((0, 0), (-1, -1), (-2, -2), (1, -1), (2, -2)):
+        cv.put(7 + dx, 7 + dy, BARK['ramp'][2]); cv.put(24 - dx, 7 + dy, BARK['ramp'][2])
+    door = {(x, y) for x in range(13, 19) for y in range(29, 38) if not (y == 29 and x in (13, 18))}
+    for (x, y) in door:
+        cv.put(x, y, WOOD['outline'] if x > 14 else LINEN['ramp'][2] if y < 36 else LINEN['ramp'][1])
+    for x in range(12, 20):
+        cv.put(x, 37, WOOD['ramp'][1])                        # threshold
+    post(cv, 2, 24, 37); post(cv, 28, 24, 37, lit=False)
+    return cv
+
+
+def storage_shed():
+    """2x2. A plank-roofed open shed, three bays of shelving behind four posts."""
+    cv = Canvas(32, 40)
+    ground_shadow(cv, 16.5, 38.4, 16, 2)
+    inside = {(x, y) for x in range(2, 30) for y in range(20, 38)}
+    for (x, y) in inside:
+        cv.put(x, y, WOOD['outline'] if y < 24 else BARK['ramp'][0])
+    for y in (27, 32):
+        for x in range(2, 30):
+            cv.put(x, y, WOOD['ramp'][1]); cv.put(x, y + 1, WOOD['outline'])   # shelves
+    for x in range(2, 30):
+        cv.put(x, 37, WOOD['ramp'][1])
+    roof = {(x, y) for x in range(0, 32) for y in range(5, 21)}
+    for (x, y) in roof:
+        strip = (x // 4) % 2
+        v = 4 if y < 8 else 3 if y < 14 else 2
+        c = WOOD['ramp'][v - strip]
+        if x % 4 == 3:
+            c = WOOD['ramp'][max(0, v - 2)]                   # gaps between the roof planks
+        if y == 20:
+            c = WOOD['ramp'][0]
+        cv.put(x, y, c)
+    outline_shape(cv, roof, WOOD)
+    for x in (2, 11, 20, 28):
+        post(cv, x, 21, 37, lit=x < 16)
+    return cv
+
+
+def blast_furnace():
+    """2x2. A tapering stone stack on a broad plinth, banded with iron; molten iron runs from the
+    tap hole along a channel to a mould."""
+    cv = Canvas(32, 48)
+    ground_shadow(cv, 16.5, 46.4, 16, 2)
+    base = {(x, y) for x in range(1, 31) for y in range(33, 46)}
+    blob(cv, base, ROCK, 93, 0.2)
+    for (x, y) in base:
+        if y % 3 == 0 or (x + (y // 3) * 4) % 8 == 0:
+            cv.put(x, y, ROCK['ramp'][0])
+    outline_shape(cv, base, ROCK)
+    tower = set()
+    for y in range(3, 34):
+        half = 6 + (y - 3) * 8 // 30
+        for x in range(16 - half, 16 + half):
+            tower.add((x, y))
+    blob(cv, tower, ROCK, 91, 0.2)
+    for (x, y) in tower:
+        if y % 5 == 1 and 16 - (6 + (y - 3) * 8 // 30) < x < 15 + (6 + (y - 3) * 8 // 30):
+            cv.put(x, y, ROCK['ramp'][1])                     # courses, short of the edges
+        if (x + (y // 5) * 3) % 7 == 0 and y % 5 != 1:
+            cv.put(x, y, ROCK['ramp'][1])                     # staggered joints
+        if y in (11, 22):
+            cv.put(x, y, IRON['ramp'][2] if x < 16 else IRON['ramp'][1])
+            cv.put(x, y + 1, IRON['ramp'][0])
+    outline_shape(cv, tower, ROCK)
+    for x in range(11, 21):
+        cv.put(x, 3, EMBER[1] if x % 2 else EMBER[0])          # glow at the throat
+    mouth = {(x, y) for x in range(12, 18) for y in range(36, 43) if not (y == 36 and x in (12, 17))}
+    for (x, y) in mouth:
+        cv.put(x, y, EMBER[2] if y > 39 else EMBER[1])
+    for x in range(17, 26):
+        cv.put(x, 42, EMBER[3] if x % 3 else EMBER[2]); cv.put(x, 43, EMBER[1])
+    mould = {(x, y) for x in range(25, 30) for y in range(40, 45)}
+    for (x, y) in mould:
+        cv.put(x, y, IRON['ramp'][1])
+    outline_shape(cv, mould, IRON)
+    for x in range(26, 29):
+        cv.put(x, 41, EMBER[2])
+    return cv
+
+
+def water_wheel():
+    """2x1. A big undershot wheel between two posts: rim, eight spokes, paddles round the rim."""
+    cv = Canvas(32, 28)
+    ground_shadow(cv, 16.5, 26.4, 15.6, 1.6)
+    cx, cy, R = 16, 13, 12.4
+    for y in range(cy - 1, cy + 1):
+        for x in range(1, 31):
+            cv.put(x, y, BARK['ramp'][1] if y < cy else BARK['ramp'][0])       # axle beam
+    for (x, y) in ellipse_cells(cx, cy, R, R, 32, 28):
+        r = math.hypot(x + .5 - cx, y + .5 - cy)
+        a = math.atan2(y + .5 - cy, x + .5 - cx)
+        spoke = abs(((a * 4 / math.pi) + 0.5) % 1 - 0.5) < 0.09
+        paddle = abs(((a * 8 / math.pi) + 0.5) % 1 - 0.5) < 0.2
+        if r > R - 1.6:
+            if paddle:
+                c = WOOD['ramp'][2] if y < cy else WOOD['ramp'][1]
+            else:
+                continue
+        elif r > R - 3:
+            c = WOOD['ramp'][3] if y < cy - 3 else WOOD['ramp'][2] if y < cy + 4 else WOOD['ramp'][1]
+            if r > R - 2.2:
+                c = WOOD['outline'] if y > cy else WOOD['ramp'][1]
+        elif spoke or r < 2:
+            c = WOOD['ramp'][2] if y < cy else WOOD['ramp'][1]
+        else:
+            continue
+        cv.put(x, y, c)
+    for (x, y) in ((cx - 1, cy - 1), (cx, cy - 1), (cx - 1, cy), (cx, cy)):
+        cv.put(x, y, IRON['ramp'][3] if y < cy else IRON['ramp'][1])
+    post(cv, 1, cy - 2, 26); post(cv, 29, cy - 2, 26, lit=False)
+    return cv
+
+
+def sawmill():
+    """2x1. A long timber bed: a log runs in from the left to the blade, boards stack up on the right."""
+    cv = Canvas(32, 22)
+    ground_shadow(cv, 16.5, 20.4, 15.8, 1.6)
+    bed = {(x, y) for x in range(0, 32) for y in range(14, 20)}
+    for (x, y) in bed:
+        cv.put(x, y, WOOD['ramp'][3] if y == 14 else WOOD['ramp'][1] if y < 18 else WOOD['ramp'][0])
+        if y > 14 and x % 8 == 0:
+            cv.put(x, y, WOOD['ramp'][0])
+    outline_shape(cv, bed, WOOD)
+    for x in range(2, 12):                                   # the log on its way in
+        for y in range(10, 14):
+            cv.put(x, y, BARK['ramp'][3] if y == 10 else BARK['ramp'][2] if y < 12 else BARK['ramp'][1])
+    for y in range(10, 14):
+        cv.put(11, y, CUT[3] if y < 12 else CUT[1])
+    for k, y in enumerate((12, 10)):                         # sawn boards out the other side
+        for x in range(21, 30 - k):
+            cv.put(x, y, WOOD['ramp'][4] if (x + k) % 5 else WOOD['ramp'][3]); cv.put(x, y + 1, WOOD['ramp'][1])
+    cx, cy, R = 16, 9, 6
+    for (x, y) in ellipse_cells(cx, cy, R, R, 32, 22):
+        a = math.atan2(y + .5 - cy, x + .5 - cx)
+        r = math.hypot(x + .5 - cx, y + .5 - cy)
+        c = BRONZE['ramp'][3] if r < 1.5 else BRONZE['ramp'][2] if (a * 4 / math.pi) % 2 < 1 else BRONZE['ramp'][1]
+        if r > R - 0.9:
+            c = BRONZE['ramp'][0] if (int(a * 10 / math.pi)) % 2 else BRONZE['ramp'][3]   # teeth
+        cv.put(x, y, c)
+    for y in range(1, 14):
+        cv.put(0, y, BARK['ramp'][2]); cv.put(1, y, BARK['ramp'][1])
+        cv.put(30, y, BARK['ramp'][1]); cv.put(31, y, BARK['ramp'][0])
+    for x in range(0, 32):
+        cv.put(x, 1, BARK['ramp'][3] if x < 16 else BARK['ramp'][2]); cv.put(x, 2, BARK['ramp'][0])
+    return cv
+
+
+def tannery():
+    """2x1. A hide laced on a pole frame, beside a water vat and a vat of dark tan liquor."""
+    cv = Canvas(32, 22)
+    ground_shadow(cv, 16.5, 20.4, 15.8, 1.6)
+    for y in range(2, 20):
+        cv.put(1, y, BARK['ramp'][2]); cv.put(12, y, BARK['ramp'][1])
+    for x in range(1, 13):
+        cv.put(x, 2, BARK['ramp'][2]); cv.put(x, 15, BARK['ramp'][1])
+    pelt = {(x, y) for x in range(2, 12) for y in range(3, 15) if not ((x in (2, 11)) and y in (3, 14))}
+    blob(cv, pelt, HIDE, 81, 0.15)
+    for (x, y) in ((2, 5), (11, 5), (2, 9), (11, 9), (2, 13), (11, 13), (6, 3), (6, 14)):
+        cv.put(x, y, LASHING[0])
+    for x0, top in ((14, (WATER[1], WATER[0])), (23, (BARK['ramp'][1], BARK['outline']))):
+        tub = {(x, y) for x in range(x0, x0 + 8) for y in range(10, 20)}
+        for (x, y) in tub:
+            cv.put(x, y, WOOD['ramp'][2] if x % 2 else WOOD['ramp'][1])
+        for x in range(x0 + 1, x0 + 7):
+            cv.put(x, 10, top[0]); cv.put(x, 11, top[1])
+        for x in range(x0, x0 + 8):
+            cv.put(x, 13, IRON['ramp'][2]); cv.put(x, 17, IRON['ramp'][1])
+        outline_shape(cv, tub, WOOD)
+    for k in range(7):                                       # a paddle left in the liquor
+        cv.put(28 - k // 2, 4 + k, WOOD['ramp'][3])
+    return cv
+
+
+def steam_engine():
+    """2x1. A riveted boiler lying on a brick firebox, tall chimney at the back, the piston driving
+    a flywheel on the right."""
+    cv = Canvas(32, 26)
+    ground_shadow(cv, 16.5, 24.4, 15.8, 1.6)
+    box = {(x, y) for x in range(1, 20) for y in range(17, 25)}
+    for (x, y) in box:
+        c = BRICK['ramp'][2] if (x + (y // 2) * 2) % 4 else BRICK['ramp'][1]
+        if y % 2 == 1:
+            c = BRICK['ramp'][0]
+        cv.put(x, y, c)
+    outline_shape(cv, box, BRICK)
+    door = {(x, y) for x in range(7, 13) for y in range(19, 24) if not (y == 19 and x in (7, 12))}
+    for (x, y) in door:
+        cv.put(x, y, EMBER[3] if y == 23 and 8 < x < 11 else EMBER[2] if y > 21 else EMBER[1] if y > 20 else EMBER[0])
+    stack = {(x, y) for x in range(3, 6) for y in range(0, 10)}
+    for (x, y) in stack:
+        cv.put(x, y, STEEL['ramp'][2] if x == 3 else STEEL['ramp'][1])
+    outline_shape(cv, stack, STEEL)
+    boiler = {(x, y) for x in range(2, 20) for y in range(9, 17) if not ((x in (2, 19)) and y in (9, 16))}
+    for (x, y) in boiler:
+        c = STEEL['ramp'][-1] if y == 10 else STEEL['ramp'][3] if y < 12 else STEEL['ramp'][2] if y < 15 else STEEL['ramp'][1]
+        if x in (6, 12, 17) and y % 2 == 1:
+            c = STEEL['ramp'][-1]                             # rivets
+        cv.put(x, y, c)
+    outline_shape(cv, boiler, STEEL)
+    dome = {(x, y) for x in range(12, 16) for y in range(7, 9)}
+    for (x, y) in dome:
+        cv.put(x, y, STEEL['ramp'][3])
+    outline_shape(cv, dome, STEEL)
+    cyl = {(x, y) for x in range(19, 23) for y in range(12, 17)}
+    for (x, y) in cyl:
+        cv.put(x, y, IRON['ramp'][2] if y < 14 else IRON['ramp'][1])
+    outline_shape(cv, cyl, IRON)
+    cx, cy = 26, 17
+    for (x, y) in ellipse_cells(cx, cy, 6, 6, 32, 26):
+        r = math.hypot(x + .5 - cx, y + .5 - cy)
+        if r > 5.2:
+            cv.put(x, y, IRON['outline'] if y > cy else IRON['ramp'][1])
+        elif r > 3.8:
+            cv.put(x, y, IRON['ramp'][3] if y < cy - 1 else IRON['ramp'][2] if y < cy + 2 else IRON['ramp'][1])
+        elif r < 1.4 or abs(x + .5 - cx - (y + .5 - cy)) < .8 or abs(x + .5 - cx + (y + .5 - cy)) < .8:
+            cv.put(x, y, IRON['ramp'][2] if y < cy else IRON['ramp'][1])     # hub and four spokes
+    for x in range(22, cx + 1):
+        cv.put(x, 14, IRON['ramp'][-1])                        # piston rod
+    return cv
+
+
+def kit_bed(cv):
+    ground_shadow(cv, 8.8, 14.2, 7.6, 1.6)
+    for k, y in enumerate((11, 13)):
+        for x in range(1, 16):
+            cv.put(x, y, WOOD['ramp'][3] if k == 0 else WOOD['ramp'][2]); cv.put(x, y + 1, WOOD['ramp'][0])
+        cv.put(1, y, CUT[2]); cv.put(15, y, CUT[2])
+
+
+def lash(cv, xs, y0, y1):
+    for x in xs:
+        for y in range(y0, y1 + 1):
+            cv.put(x, y, LASHING[1] if y % 2 else LASHING[0])
+
+
+def shed_kit():
+    """Roof planks and a bundle of shingles, lashed."""
+    cv = Canvas(16, 16)
+    kit_bed(cv)
+    sh = {(x, y) for x in range(2, 14) for y in range(5, 11)}
+    for (x, y) in sh:
+        cv.put(x, y, WOOD['ramp'][4] if (x + y) % 4 == 0 else WOOD['ramp'][3] if y < 8 else WOOD['ramp'][2])
+    outline_shape(cv, sh, WOOD)
+    lash(cv, (5, 10), 5, 14)
+    return cv
+
+
+def wheel_kit():
+    """A rim segment with its paddles, standing on lashed planks."""
+    cv = Canvas(16, 16)
+    kit_bed(cv)
+    cx, cy = 8, 12
+    for (x, y) in ellipse_cells(cx, cy, 7, 7, 16, 16):
+        if y > 10:
+            continue
+        r = math.hypot(x + .5 - cx, y + .5 - cy)
+        a = math.atan2(y + .5 - cy, x + .5 - cx)
+        if r > 5.8:
+            if abs(((a * 8 / math.pi) + 0.5) % 1 - 0.5) < 0.22:
+                cv.put(x, y, WOOD['ramp'][2])
+        elif r > 4.2:
+            cv.put(x, y, WOOD['ramp'][3] if y < 7 else WOOD['ramp'][2])
+        elif r > 3.4:
+            cv.put(x, y, WOOD['outline'])
+    lash(cv, (4, 12), 10, 14)
+    return cv
+
+
+def sawmill_kit():
+    """A crate with the saw blade leaning on its front."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.2, 7.6, 1.6)
+    crate = {(x, y) for x in range(1, 15) for y in range(5, 14)}
+    for (x, y) in crate:
+        c = WOOD['ramp'][3] if y == 5 else WOOD['ramp'][2] if y < 9 else WOOD['ramp'][1]
+        if x in (1, 14) or y in (5, 13):
+            c = WOOD['ramp'][0] if y > 5 else WOOD['ramp'][4]
+        cv.put(x, y, c)
+    outline_shape(cv, crate, WOOD)
+    cx, cy = 9, 10
+    for (x, y) in ellipse_cells(cx, cy, 4, 4, 16, 16):
+        a = math.atan2(y + .5 - cy, x + .5 - cx)
+        r = math.hypot(x + .5 - cx, y + .5 - cy)
+        c = BRONZE['ramp'][3] if r < 1 else BRONZE['ramp'][2] if y < cy else BRONZE['ramp'][1]
+        if r > 3.2:
+            c = BRONZE['ramp'][0] if int(a * 8 / math.pi) % 2 else BRONZE['ramp'][3]
+        cv.put(x, y, c)
+    return cv
+
+
+def tannery_kit():
+    """A knocked-down vat: staves bound in their hoops, a folded hide on top."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.2, 7.0, 1.6)
+    vat = {(x, y) for x in range(3, 13) for y in range(6, 15)}
+    for (x, y) in vat:
+        cv.put(x, y, WOOD['ramp'][3] if x % 2 and x < 8 else WOOD['ramp'][2] if x % 2 else WOOD['ramp'][1])
+    for x in range(3, 13):
+        cv.put(x, 8, IRON['ramp'][2]); cv.put(x, 12, IRON['ramp'][1])
+    outline_shape(cv, vat, WOOD)
+    pelt = {(x, y) for x in range(2, 14) for y in range(3, 7) if not (y == 3 and x in (2, 13))}
+    blob(cv, pelt, HIDE, 83, 0.15)
+    return cv
+
+
+def engine_kit():
+    """The boiler drum lying on a timber skid, strapped down."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.2, 7.6, 1.6)
+    for x in range(1, 16):
+        cv.put(x, 12, WOOD['ramp'][3]); cv.put(x, 13, WOOD['ramp'][1]); cv.put(x, 14, WOOD['ramp'][0])
+    drum = {(x, y) for x in range(2, 14) for y in range(4, 12) if not ((x in (2, 13)) and y in (4, 11))}
+    for (x, y) in drum:
+        c = STEEL['ramp'][-1] if y == 5 else STEEL['ramp'][3] if y < 7 else STEEL['ramp'][2] if y < 10 else STEEL['ramp'][1]
+        if x == 4 and y % 2:
+            c = STEEL['ramp'][-1]
+        cv.put(x, y, c)
+    outline_shape(cv, drum, STEEL)
+    for y in range(4, 12):
+        cv.put(13, y, STEEL['ramp'][1] if y > 5 else STEEL['ramp'][2])          # end cap
+    lash(cv, (7, 11), 4, 12)
+    return cv
+
+
+def furnace_kit():
+    """A pallet of fire-bricks, banded with iron."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.2, 7.6, 1.6)
+    for x in range(1, 16):
+        cv.put(x, 13, WOOD['ramp'][2]); cv.put(x, 14, WOOD['ramp'][0])
+    bricks = {(x, y) for x in range(2, 15) for y in range(4, 13)}
+    for (x, y) in bricks:
+        c = BRICK['ramp'][3] if y == 4 else BRICK['ramp'][2] if (x + (y // 2) * 3) % 6 else BRICK['ramp'][1]
+        if y % 2 == 0 and y > 4:
+            c = BRICK['ramp'][0]                              # mortar courses
+        cv.put(x, y, c)
+    outline_shape(cv, bricks, BRICK)
+    for y in range(4, 13):
+        cv.put(5, y, IRON['ramp'][2]); cv.put(11, y, IRON['ramp'][1])
+    return cv
+
+
 # ------------------------------------------------------------------ build
 
-TOOLS = ('stone_axe', 'bronze_axe', 'stone_hammer', 'sickle', 'hoe')
+TOOLS = ('stone_axe', 'bronze_axe', 'stone_hammer', 'sickle', 'hoe', 'steel_axe', 'bronze_pick')
 
 
 def build():
@@ -582,11 +1197,22 @@ def build():
         'crop': crop_overlay(3, LEAF['ramp']),
         'crop_ripe': crop_overlay(4, WHEAT['ramp'], head=WHEAT['ramp']),
         'wild_grain': wild_grain(), 'grain_stubble': tufts(7, WHEAT['ramp'], cut=True, seed=9),
+        'beast': beast(), 'pack_beast': pack_beast(), 'rockfall': rockfall(), 'thicket': thicket(), 'hide': hide(),
+        'raw_meat': meat(MEAT, 77), 'roast_meat': meat(ROAST, 78), 'leather': leather(), 'cloth': cloth(),
+        'waterskin': waterskin(False), 'waterskin_full': waterskin(True), 'water': water_drop(),
+        'coal': coal(), 'iron_ore': iron_ore(), 'iron_ingot': ingot(IRON), 'steel_ingot': ingot(STEEL),
+        'coal_seam': vein(COAL, 57), 'iron_vein': vein(RUST, 59),
+        'hut_kit': hut_kit(), 'hut': hut(), 'tannery': tannery(), 'loom': loom(),
+        'shed_kit': shed_kit(), 'wheel_kit': wheel_kit(), 'sawmill_kit': sawmill_kit(),
+        'tannery_kit': tannery_kit(), 'engine_kit': engine_kit(), 'furnace_kit': furnace_kit(),
+        'steam_engine': steam_engine(), 'blast_furnace': blast_furnace(),
     }
     imgs = {k: v.image() for k, v in out.items()}
     imgs['soil'] = soil_sheet()
     imgs['rail'] = rail_sheet()
     imgs['belt'] = belt_sheet()
+    imgs['pipe'] = net_sheet('pipe')
+    imgs['shaft'] = net_sheet('shaft')
     for kind in TOOLS:
         imgs[kind] = carry_poses(Image.new('RGBA', (32, 108)), kind)
     for name, im in imgs.items():
