@@ -12,7 +12,7 @@ public abstract class Entity
     private Vector2 _stepTo;
     private float _stepProgress = 1f; // 1f == at rest, exactly grid-aligned
 
-    protected bool IsMoving => _stepProgress < 1f;
+    public bool IsMoving => _stepProgress < 1f;
 
     // Cardinal, single-tile glide: starts a move to the adjacent tile in `direction` if it's
     // clear, then AdvanceStep interpolates Position there over time. Always lands exactly on

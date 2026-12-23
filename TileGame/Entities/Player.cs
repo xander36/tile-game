@@ -48,8 +48,11 @@ public class Player : Creature
 
     public WorldObjectType? Held { get; private set; }
 
+    private const float HitInvulnerability = 0.8f;
+
     public Player(Vector2 startPosition, Texture2D sheet, Texture2D liftingSheet) : base(maxHealth: 5)
     {
+        InvulnerableAfterHit = HitInvulnerability;
         _spawnPosition = startPosition;
         Position = startPosition;
         _sheet        = sheet;
@@ -59,6 +62,13 @@ public class Player : Creature
     public void Respawn() => Respawn(_spawnPosition);
 
     public void WarpTo(Vector2 position) => SnapPosition(position);
+
+    // How many pixels above the player's own cell the carried item reaches (an overhead load, or a
+    // tool held up while facing north), so UI placed above the player can clear it.
+    public int HeadroomAbove =>
+        !Held.HasValue ? 0 :
+        OverheadHeldTypes.Contains(Held.Value) ? TileMap.TileSize - 2 :
+        DirectionalHeldTypes.Contains(Held.Value) && _facing == Direction.North ? TileMap.TileSize : 0;
 
     // Returns the verb the HUD should display for the currently-faced tile, or null if
     // interacting right now would do nothing. Matched recipes supply their own verb (see

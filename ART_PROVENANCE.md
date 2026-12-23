@@ -28,6 +28,28 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/tree.png` | No Pockets, original *(to confirm)* | 649da07, 2026-08-06 |
 | `TileGame/Content/objects/boulder.png` | No Pockets, original *(to confirm)* | 952cba9, 2026-12-21 |
 | `TileGame/Content/objects/stump.png` | No Pockets, original *(to confirm)* | 952cba9, 2026-12-21 |
+| `TileGame/Content/terrain/arc/path.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC style: ARCRPG colours and speckle conventions); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/arc/sand.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC style: ARCRPG colours and speckle conventions); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/arc/stone.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC style: ARCRPG colours and speckle conventions); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/arc/water.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC style: ARCRPG colours and speckle conventions); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/path.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/sand.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/stone.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/water.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/overworld_tiles.png` | Claude, drawn by code in `tools/quarter_art.py` (blend-style grass, sand and ARCRPG brick grammar); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/tree_0.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/tree_1.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/tree_2.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/tree_3.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/stump.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/log.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/board_stack.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/table.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/boulder.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/flint.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/stick.png` | Claude, drawn by code in `tools/object_art.py`: new colours and outline over the pixel positions of the original `objects/stick.png` | 2026-12-22 |
+| `TileGame/Content/objects/blend/crude_axe.png` | Claude, drawn by code in `tools/object_art.py`: new colours and outline over the pixel positions of the original `objects/crude_axe.png` | 2026-12-22 |
+| `TileGame/Content/terrain/blend/dungeon_tiles.png` | Claude, drawn by code in `tools/object_art.py` (blend style, same layout as `dungeon_tiles.png`); no source image | 2026-12-22 |
 | `TileGame/Icon.bmp` | MonoGame project template icon | e92f805, 2026-06-05 |
 | `TileGame/Icon.ico` | MonoGame project template icon | e92f805, 2026-06-05 |
 

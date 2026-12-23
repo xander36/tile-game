@@ -20,3 +20,6 @@ Thumbs.db
 
 # Reference source
 ref/
+
+# Python
+__pycache__/

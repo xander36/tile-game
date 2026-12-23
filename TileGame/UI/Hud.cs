@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using TileGame.Entities;
@@ -26,7 +27,9 @@ public class Hud
         _font = new PixelFont(font);
     }
 
-    public void Draw(SpriteBatch sb, Player player, int screenW, int screenH, WorldObjectMap objects = null)
+    // labelAnchor: the screen point just above the player (and whatever it carries overhead);
+    // the interaction label sits centred on top of it.
+    public void Draw(SpriteBatch sb, Player player, int screenW, int screenH, WorldObjectMap objects, Vector2 labelAnchor)
     {
         for (int i = 0; i < player.MaxHealth; i++)
         {
@@ -42,9 +45,30 @@ public class Hud
         if (label != null)
         {
             int width = _font.MeasureWidth(label, TextScale);
-            var pos = new Vector2(screenW / 2f - width / 2f, screenH / 2f + 14);
+            var pos = new Vector2(MathF.Round(labelAnchor.X - width / 2f), MathF.Round(labelAnchor.Y - 5 * TextScale - 4));
+            pos.X = Math.Clamp(pos.X, 2, screenW - width - 2);
+            pos.Y = Math.Max(pos.Y, 2);
+            sb.Draw(_pixel, new Rectangle((int)pos.X - 3, (int)pos.Y - 3, width + 6, 5 * TextScale + 6), new Color(0, 0, 0, 120));
             _font.DrawString(sb, label, pos, Color.White, TextScale);
         }
+    }
+
+    // One line of small text along the bottom edge (dev status: art style, paint material).
+    public void DrawStatus(SpriteBatch sb, string text, int screenH)
+    {
+        var pos = new Vector2(Margin, screenH - Margin - 5 * TextScale);
+        sb.Draw(_pixel, new Rectangle(0, (int)pos.Y - 4, _font.MeasureWidth(text, TextScale) + Margin * 2, 5 * TextScale + 8), new Color(0, 0, 0, 140));
+        _font.DrawString(sb, text, pos, Color.White, TextScale);
+    }
+
+    // A caption centred near the top of the screen (used by scripted demo runs).
+    public void DrawCaption(SpriteBatch sb, string text, int screenW)
+    {
+        const int scale = 3;
+        int w = _font.MeasureWidth(text, scale);
+        var pos = new Vector2((screenW - w) / 2, 34);
+        sb.Draw(_pixel, new Rectangle((int)pos.X - 10, (int)pos.Y - 8, w + 20, 5 * scale + 16), new Color(0, 0, 0, 170));
+        _font.DrawString(sb, text, pos, Color.White, scale);
     }
 
     public void DrawDeathOverlay(SpriteBatch sb, float alpha, int screenW, int screenH)

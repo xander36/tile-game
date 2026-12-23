@@ -16,14 +16,24 @@ public class TileMap
     public int Width { get; }
     public int Height { get; }
 
-    public TileMap(char[,] layer0, char[,] layer1, IReadOnlyDictionary<char, TileDefinition> defs)
+    // Ground materials drawn with quarter tiles, between layer 0 (grass) and layer 1 (walls).
+    public QuarterTerrain Terrain { get; }
+
+    public TileMap(char[,] layer0, char[,] layer1, IReadOnlyDictionary<char, TileDefinition> defs, QuarterTerrain terrain = null)
     {
         _layer0 = layer0;
         _layer1 = layer1;
         _defs = defs;
         Height = layer0.GetLength(0);
         Width = layer0.GetLength(1);
+        Terrain = terrain ?? new QuarterTerrain(Width, Height);
     }
+
+    // Walls (layer 1) are where terrain can't be painted.
+    public bool IsWall(int tileX, int tileY) =>
+        tileX < 0 || tileY < 0 || tileX >= Width || tileY >= Height ||
+        (_defs.TryGetValue(_layer1[tileY, tileX], out var d1) && d1.IsSolid) ||
+        (_defs.TryGetValue(_layer0[tileY, tileX], out var d0) && d0.IsSolid);
 
     public bool IsSolid(int tileX, int tileY)
     {
@@ -31,10 +41,12 @@ public class TileMap
             return true;
 
         return (_defs.TryGetValue(_layer1[tileY, tileX], out var d1) && d1.IsSolid) ||
-               (_defs.TryGetValue(_layer0[tileY, tileX], out var d0) && d0.IsSolid);
+               (_defs.TryGetValue(_layer0[tileY, tileX], out var d0) && d0.IsSolid) ||
+               Terrain.IsSolid(tileX, tileY);
     }
 
-    public void Draw(SpriteBatch sb, Texture2D sheet, Vector2 cameraPos, int viewPixelW, int viewPixelH)
+    public void Draw(SpriteBatch sb, Texture2D sheet, Vector2 cameraPos, int viewPixelW, int viewPixelH,
+        Texture2D[] terrainSheets = null, double timeSeconds = 0)
     {
         int startX = Math.Max(0, (int)(cameraPos.X / TileSize) - 1);
         int startY = Math.Max(0, (int)(cameraPos.Y / TileSize) - 1);
@@ -42,6 +54,7 @@ public class TileMap
         int endY = Math.Min(Height, startY + viewPixelH / TileSize + 3);
 
         DrawLayer(_layer0, sb, sheet, startX, startY, endX, endY);
+        if (terrainSheets != null) Terrain.Draw(sb, terrainSheets, cameraPos, viewPixelW, viewPixelH, timeSeconds);
         DrawLayer(_layer1, sb, sheet, startX, startY, endX, endY);
     }
 

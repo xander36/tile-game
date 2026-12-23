@@ -14,7 +14,16 @@ public abstract class Creature : Entity
     public bool IsFrozen => FreezeTimer > 0;
 
     private float _hurtFlash;
-    protected Color DrawColor => _hurtFlash > 0 ? Color.Red : Color.White;
+    private float _invulnTimer;
+
+    // Seconds after a hit during which further hits are ignored (0 = none). Without it, several
+    // enemies touching the player at once stack their hits and kill in a moment.
+    protected float InvulnerableAfterHit;
+
+    // Red while just hit; then a blink for the rest of the invulnerable time.
+    protected Color DrawColor =>
+        _hurtFlash > 0 ? Color.Red :
+        _invulnTimer > 0 && (int)(_invulnTimer * 12) % 2 == 0 ? Color.White * 0.35f : Color.White;
 
     protected Creature(int maxHealth)
     {
@@ -28,12 +37,14 @@ public abstract class Creature : Entity
         Health = MaxHealth;
         FreezeTimer = 0f;
         _hurtFlash = 0f;
+        _invulnTimer = 0f;
     }
 
     public void TakeDamage(int damage, Vector2 knockbackDir, TileMap map, WorldObjectMap objects = null)
     {
-        if (IsDead) return;
+        if (IsDead || _invulnTimer > 0) return;
         Health = Math.Max(0, Health - damage);
+        _invulnTimer = InvulnerableAfterHit;
         _hurtFlash = 0.25f;
         FreezeTimer = Math.Max(FreezeTimer, 0.2f);
 
@@ -49,5 +60,6 @@ public abstract class Creature : Entity
     {
         FreezeTimer = Math.Max(0f, FreezeTimer - dt);
         _hurtFlash  = Math.Max(0f, _hurtFlash  - dt);
+        _invulnTimer = Math.Max(0f, _invulnTimer - dt);
     }
 }

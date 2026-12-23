@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -11,6 +12,10 @@ using TileGame.World;
 namespace TileGame;
 
 public enum Scene { Dungeon, Overworld }
+
+// The two art directions being compared: Alexander's flat ARCRPG look, and ARCRPG blended with
+// GBA-era rendering (shading ramps, soft outlines). F2 switches between them in game.
+public enum ArtStyle { Arc, Blend }
 
 public class SceneState
 {
@@ -39,7 +44,7 @@ public class Game1 : Game
     private Hud _hud;
 
     private readonly Dictionary<Scene, SceneState> _scenes = new();
-    private Scene _currentScene = Scene.Overworld;
+    private Scene _currentScene = Environment.GetEnvironmentVariable("NP_SCENE") == "dungeon" ? Scene.Dungeon : Scene.Overworld;
 
     private Player _player;
 
@@ -54,6 +59,31 @@ public class Game1 : Game
     private Texture2D _heartEmptySheet;
     private IReadOnlyDictionary<WorldObjectType, Texture2D> _worldObjectSprites;
 
+    private readonly Dictionary<ArtStyle, Texture2D[]> _terrainSheets = new();
+    private readonly Dictionary<ArtStyle, Texture2D> _groundSheets = new();
+    // Per-style object art. _objectSprites[style] is the full set for that style (blend overrides
+    // the originals); _styleVariants holds types drawn from several textures, picked per cell so
+    // a grove mixes them, and the choice never changes.
+    private readonly Dictionary<ArtStyle, IReadOnlyDictionary<WorldObjectType, Texture2D>> _objectSprites = new();
+    private readonly Dictionary<ArtStyle, Dictionary<WorldObjectType, Texture2D[]>> _styleVariants = new();
+    private readonly Dictionary<ArtStyle, Texture2D> _dungeonSheets = new();
+    private ArtStyle _style = Environment.GetEnvironmentVariable("NP_STYLE") == "blend" ? ArtStyle.Blend : ArtStyle.Arc;
+    private int _paintMaterial = 1;   // index into QuarterTerrain.Materials + 1; keys 1-4 pick it
+    private double _time;
+
+    // Screenshot mode for automated checks: NP_SHOT=out.png renders NP_SHOT_FRAMES frames
+    // (default 20), saves the window to the PNG and exits. NP_WARP="x,y" starts the player at a cell; NP_SCENE=dungeon starts in the dungeon.
+    private readonly string _shotPath = Environment.GetEnvironmentVariable("NP_SHOT");
+    private int _shotFrames = int.TryParse(Environment.GetEnvironmentVariable("NP_SHOT_FRAMES"), out var f) ? f : 20;
+
+    // NP_SCRIPT=path plays inputs from a file (see Core/InputScript.cs); NP_RECORD=out.mp4 records
+    // every frame at a fixed 1/60 s step. Both are dev tools for checking visuals.
+    private readonly InputScript _script = Environment.GetEnvironmentVariable("NP_SCRIPT") is { Length: > 0 } sp ? new InputScript(sp) : null;
+    private readonly string _recordPath = Environment.GetEnvironmentVariable("NP_RECORD");
+    private FrameRecorder _recorder;
+    private double _fixedTotal;
+    private float _scriptTail = 1.0f;     // seconds kept after the script ends
+
     private readonly Random _rng = new();
 
     private float _deathTimer;
@@ -66,8 +96,13 @@ public class Game1 : Game
             PreferredBackBufferHeight = WindowH,
         };
         Content.RootDirectory = "Content";
-        Window.Title = "TileGame";
+        Window.Title = "No Pockets";
         IsMouseVisible = true;
+        if (!string.IsNullOrEmpty(_recordPath))
+        {
+            IsFixedTimeStep = false;          // one update per drawn frame; Update fakes a 1/60 s step
+            _graphics.SynchronizeWithVerticalRetrace = false;
+        }
     }
 
     protected override void LoadContent()
@@ -95,12 +130,43 @@ public class Game1 : Game
             [WorldObjectType.Table]      = Content.Load<Texture2D>("objects/table"),
             [WorldObjectType.Boulder]    = Content.Load<Texture2D>("objects/boulder"),
         };
+        foreach (var style in new[] { ArtStyle.Arc, ArtStyle.Blend })
+        {
+            var dir = style == ArtStyle.Arc ? "terrain/arc/" : "terrain/blend/";
+            _terrainSheets[style] = Array.ConvertAll(QuarterTerrain.Materials, m => Content.Load<Texture2D>(dir + m.Name.ToLowerInvariant()));
+            _groundSheets[style] = Content.Load<Texture2D>(style == ArtStyle.Arc ? "overworld_tiles" : dir + "overworld_tiles");   // ARC = the original sheet
+        }
+
+        _objectSprites[ArtStyle.Arc] = _worldObjectSprites;
+        var blend = new Dictionary<WorldObjectType, Texture2D>(_worldObjectSprites);
+        foreach (var (type, file) in new[] {
+            (WorldObjectType.Stick, "stick"), (WorldObjectType.Flint, "flint"), (WorldObjectType.CrudeAxe, "crude_axe"),
+            (WorldObjectType.Stump, "stump"), (WorldObjectType.Log, "log"), (WorldObjectType.BoardStack, "board_stack"),
+            (WorldObjectType.Table, "table"), (WorldObjectType.Boulder, "boulder") })
+            blend[type] = Content.Load<Texture2D>("objects/blend/" + file);
+        _objectSprites[ArtStyle.Blend] = blend;
+        _styleVariants[ArtStyle.Arc] = new();
+        _styleVariants[ArtStyle.Blend] = new()
+        {
+            [WorldObjectType.Tree] = new[] { 0, 1, 2, 3 }.Select(i => Content.Load<Texture2D>($"objects/blend/tree_{i}")).ToArray(),
+        };
+        _dungeonSheets[ArtStyle.Arc] = _dungeonSheet;
+        _dungeonSheets[ArtStyle.Blend] = Content.Load<Texture2D>("terrain/blend/dungeon_tiles");
+
         _hud = new Hud(GraphicsDevice, _heartFullSheet, _heartEmptySheet, _fontSheet);
 
         _scenes[Scene.Dungeon]   = LoadScene(Scene.Dungeon);
         _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
 
         _player = new Player(_scenes[_currentScene].Spawn, _playerSheet, _playerLiftingSheet);
+
+        var warp = Environment.GetEnvironmentVariable("NP_WARP")?.Split(',');
+        if (warp is { Length: 2 } && int.TryParse(warp[0], out var wx) && int.TryParse(warp[1], out var wy))
+        {
+            var at = new Vector2(wx * TileMap.TileSize, wy * TileMap.TileSize);
+            _player.WarpTo(at);
+            _camera.Follow(at, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
+        }
     }
 
     private SceneState LoadScene(Scene scene)
@@ -149,8 +215,26 @@ public class Game1 : Game
     protected override void Update(GameTime gameTime)
     {
         if (Keyboard.GetState().IsKeyDown(Keys.Escape)) Exit();
+        if (!string.IsNullOrEmpty(_recordPath))
+        {
+            var step = TimeSpan.FromSeconds(1.0 / FrameRecorder.Fps);
+            _fixedTotal += step.TotalSeconds;
+            gameTime = new GameTime(TimeSpan.FromSeconds(_fixedTotal), step);
+        }
 
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        KeyboardState? scripted = null;
+        if (_script != null)
+        {
+            var tile = new Point((int)Math.Round(_player.Position.X / TileMap.TileSize), (int)Math.Round(_player.Position.Y / TileMap.TileSize));
+            Vector2? nearest = null;
+            foreach (var e in _scenes[_currentScene].Enemies)
+                if (!e.IsDead && (nearest == null || (e.Position - _player.Position).LengthSquared() < nearest.Value.LengthSquared()))
+                    nearest = e.Position - _player.Position;
+            scripted = _script.Next(dt, tile, _player.IsMoving, nearest);
+            if (_script.Finished && (_scriptTail -= dt) <= 0) Exit();
+        }
+        _time += dt;
         var scene = _scenes[_currentScene];
 
         if (_player.IsDead)
@@ -165,7 +249,11 @@ public class Game1 : Game
         }
         else
         {
-            _input.Update();
+            _input.Update(IsActive, scripted);
+
+            if (_input.JustPressed(Keys.F2))
+                _style = _style == ArtStyle.Arc ? ArtStyle.Blend : ArtStyle.Arc;
+            UpdateTerrainPainting(scene);
 
             if (_input.JustPressed(Keys.Tab))
             {
@@ -180,12 +268,44 @@ public class Game1 : Game
                 enemy.Update(_player, scene.Map, gameTime, scene.Objects);
 
             _camera.Follow(
-                _player.Position,
+                _player.Position + new Vector2(TileMap.TileSize / 2f),
                 new Vector2(WindowW / Scale, WindowH / Scale),
-                dt);
+                dt, MapPixelSize(scene));
         }
 
         base.Update(gameTime);
+    }
+
+    // Dev tool while the terrain art is being judged: 1-4 pick a material, left mouse paints it,
+    // right mouse erases. Walls can't be painted, and solid materials (water) never go under an
+    // object, the player or an enemy.
+    private void UpdateTerrainPainting(SceneState scene)
+    {
+        for (int k = 0; k < QuarterTerrain.Materials.Length; k++)
+            if (_input.JustPressed(Keys.D1 + k)) _paintMaterial = k + 1;
+
+        if (!_input.LeftMouseDown && !_input.RightMouseDown) return;
+        var world = _input.MousePosition.ToVector2() / Scale + _camera.Position;
+        int tx = (int)Math.Floor(world.X / TileMap.TileSize), ty = (int)Math.Floor(world.Y / TileMap.TileSize);
+        if (scene.Map.IsWall(tx, ty)) return;
+
+        if (_input.RightMouseDown) { scene.Map.Terrain.Set(tx, ty, 0); return; }
+
+        if (QuarterTerrain.Materials[_paintMaterial - 1].IsSolid)
+        {
+            if (scene.Objects.GetAll(tx, ty).Count > 0) return;
+            if (OccupiesCell(_player.Position, tx, ty)) return;
+            foreach (var e in _scenes[_currentScene].Enemies) if (!e.IsDead && OccupiesCell(e.Position, tx, ty)) return;
+        }
+        scene.Map.Terrain.Set(tx, ty, _paintMaterial);
+    }
+
+    // An entity mid-step overlaps two cells; either one counts as occupied.
+    private static bool OccupiesCell(Vector2 pos, int tx, int ty)
+    {
+        int x0 = (int)Math.Floor(pos.X / TileMap.TileSize), y0 = (int)Math.Floor(pos.Y / TileMap.TileSize);
+        int x1 = (int)Math.Ceiling(pos.X / TileMap.TileSize), y1 = (int)Math.Ceiling(pos.Y / TileMap.TileSize);
+        return tx >= x0 && tx <= x1 && ty >= y0 && ty <= y1;
     }
 
     protected override void Draw(GameTime gameTime)
@@ -198,8 +318,10 @@ public class Game1 : Game
             samplerState: SamplerState.PointClamp,
             transformMatrix: _camera.GetTransform(Scale));
 
-        scene.Map.Draw(_spriteBatch, scene.TileSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
-        scene.Objects.DrawGroundClutter(_spriteBatch, _worldObjectSprites, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
+        var groundSheet = _currentScene == Scene.Overworld ? _groundSheets[_style] : _dungeonSheets[_style];
+        scene.Map.Draw(_spriteBatch, groundSheet, _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale,
+            _terrainSheets[_style], _time);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
 
         DrawYSorted(scene);
 
@@ -208,7 +330,13 @@ public class Game1 : Game
         // Screen-space UI (no transform)
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
 
-        _hud.Draw(_spriteBatch, _player, WindowW, WindowH, scene.Objects);
+        var anchor = (_player.Position + new Vector2(TileMap.TileSize / 2f, -_player.HeadroomAbove - 2) - _camera.Position) * Scale;
+        _hud.Draw(_spriteBatch, _player, WindowW, WindowH, scene.Objects, anchor);
+        _hud.DrawStatus(_spriteBatch,
+            $"F2 STYLE: {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}   1-{QuarterTerrain.Materials.Length} PAINT: {QuarterTerrain.Materials[_paintMaterial - 1].Name}   MOUSE L/R",
+            WindowH);
+
+        if (_script?.Caption != null) _hud.DrawCaption(_spriteBatch, _script.Caption, WindowW);
 
         if (_player.IsDead)
         {
@@ -219,6 +347,34 @@ public class Game1 : Game
         _spriteBatch.End();
 
         base.Draw(gameTime);
+
+        if (!string.IsNullOrEmpty(_recordPath))
+        {
+            _recorder ??= new FrameRecorder(_recordPath, GraphicsDevice.PresentationParameters.BackBufferWidth, GraphicsDevice.PresentationParameters.BackBufferHeight);
+            _recorder.Capture(GraphicsDevice);
+        }
+
+        if (_shotPath != null && --_shotFrames <= 0) SaveScreenshotAndExit();
+    }
+
+    private static Vector2 MapPixelSize(SceneState s) => new(s.Map.Width * TileMap.TileSize, s.Map.Height * TileMap.TileSize);
+
+    protected override void OnExiting(object sender, ExitingEventArgs args)
+    {
+        _recorder?.Dispose();
+        _recorder = null;
+        base.OnExiting(sender, args);
+    }
+
+    private void SaveScreenshotAndExit()
+    {
+        int w = GraphicsDevice.PresentationParameters.BackBufferWidth, h = GraphicsDevice.PresentationParameters.BackBufferHeight;
+        var data = new Color[w * h];
+        GraphicsDevice.GetBackBufferData(data);
+        using var tex = new Texture2D(GraphicsDevice, w, h);
+        tex.SetData(data);
+        using (var fs = System.IO.File.Create(_shotPath)) tex.SaveAsPng(fs, w, h);
+        Exit();
     }
 
     // Tall world objects (trees, logs, stacks, tables), enemies, and the player all occlude
@@ -230,7 +386,13 @@ public class Game1 : Game
 
         foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, WindowW / (int)Scale, WindowH / (int)Scale))
         {
-            if (!_worldObjectSprites.TryGetValue(obj.Type, out var texture)) continue;
+            Texture2D texture;
+            if (_styleVariants[_style].TryGetValue(obj.Type, out var variants))
+            {
+                uint h = (uint)((int)(pos.X / TileMap.TileSize) * 73856093 ^ (int)(pos.Y / TileMap.TileSize) * 19349663);
+                texture = variants[(h ^ (h >> 13)) % (uint)variants.Length];
+            }
+            else if (!_objectSprites[_style].TryGetValue(obj.Type, out texture)) continue;
 
             // No sprite is ever scaled: draw at the texture's own size, bottom-anchored to the
             // tile's bottom edge. For a normal 16x16 sprite this is identical to filling the
@@ -238,7 +400,7 @@ public class Game1 : Game
             // instead of being squashed to fit, and the Y-sort key still keys off the tile's
             // base, so the overhang correctly draws in front of whatever's north of it.
             var destRect = new Rectangle(
-                (int)pos.X, (int)pos.Y + TileMap.TileSize - texture.Height,
+                (int)pos.X + (TileMap.TileSize - texture.Width) / 2, (int)pos.Y + TileMap.TileSize - texture.Height,
                 texture.Width, texture.Height);
             drawables.Add((pos.Y + TileMap.TileSize, () => _spriteBatch.Draw(texture, destRect, Color.White)));
         }
@@ -249,7 +411,7 @@ public class Game1 : Game
             drawables.Add((enemy.Position.Y + TileMap.TileSize, () => enemy.Draw(_spriteBatch)));
         }
 
-        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _worldObjectSprites)));
+        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _objectSprites[_style])));
 
         drawables.Sort((a, b) => a.SortY.CompareTo(b.SortY));
         foreach (var (_, draw) in drawables) draw();

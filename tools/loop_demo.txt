@@ -1,0 +1,88 @@
+# The whole early-game loop, as a replayable input script (see TileGame/Core/InputScript.cs).
+# Record it:
+#   cd TileGame && NP_STYLE=blend NP_SCRIPT=../tools/loop_demo.txt NP_RECORD=/tmp/loop.mp4 dotnet run
+# The player starts at (3,2) facing south.
+
+caption NO POCKETS: YOU CARRY ONE THING
+wait 2.0
+
+caption PICK UP A STICK
+walk S 2
+face E
+wait 0.4
+press E
+wait 1.0
+
+caption STICK + FLINT = AXE
+walk S 1
+walk E 2
+wait 0.4
+press E
+wait 1.4
+
+caption CHOP A TREE: STUMP + LOG
+walk N 1
+walk E 9
+wait 0.4
+press E
+wait 1.6
+
+caption CHOP THE LOG INTO BOARDS
+walk S 1
+face E
+wait 0.4
+press E
+wait 1.4
+
+caption HANDS FULL: SET THE AXE DOWN
+face W
+wait 0.3
+press E
+wait 1.2
+
+caption LIFT THE BOARDS
+face E
+wait 0.3
+press E
+wait 1.4
+
+caption BUILD A TABLE
+walk S 2
+face W
+wait 0.4
+press E
+wait 1.8
+
+caption TREES DRAW IN FRONT AND BEHIND
+walk N 5
+walk E 3
+walk S 2
+wait 1.2
+walk E 1
+walk S 3
+wait 1.0
+
+caption ONE WORLD, TWO ART STYLES (F2)
+wait 0.6
+press F2
+wait 2.2
+press F2
+wait 1.2
+
+caption WATER AND SAND: QUARTER TILES
+walk E 8
+wait 2.5
+
+caption DOWN TO THE DUNGEON
+press Tab
+wait 0.5
+caption FIGHT WITH SPACE
+fight 7
+caption ONE WORLD, TWO ART STYLES (F2)
+press F2
+wait 2.0
+press F2
+wait 1.5
+caption
+wait 0.5
+end

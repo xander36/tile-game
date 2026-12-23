@@ -43,6 +43,8 @@ public static class MapLoader
             ['j'] = new(new Rectangle(96,  0, 16, 16), IsSolid: false),
         };
 
+    private static readonly char[] GrassVariants = { 'f', 'g', 'h', 'i' };
+
     private static readonly HashSet<char> EnemyChars = new() { 'o', '0', 'r', 'R' };
     private static readonly HashSet<char> ObjectChars = new() { 'T', 'S', 'F', 'B' };
 
@@ -57,6 +59,7 @@ public static class MapLoader
 
         var layer0  = new char[height, width];
         var layer1  = new char[height, width];
+        var terrain = new QuarterTerrain(width, height);
         var spawn   = Vector2.Zero;
         var enemies = new List<EnemySpawn>();
         var objects = new List<ObjectSpawn>();
@@ -66,6 +69,16 @@ public static class MapLoader
             for (int x = 0; x < width; x++)
             {
                 layer0[y, x] = x < l0Lines[y].Length ? l0Lines[y][x] : '*';
+
+                // Quarter-tile ground materials (p path, s sand, c stone, w water) go on the
+                // terrain layer, with grass under them (a variant picked per cell, like the field).
+                // Overworld only: the dungeon's own maps use some of the same letters.
+                int material = ReferenceEquals(defs, OverworldDefs) ? QuarterTerrain.MaterialForCode(layer0[y, x]) : 0;
+                if (material > 0)
+                {
+                    terrain.Set(x, y, material);
+                    layer0[y, x] = GrassVariants[(int)((uint)(x * 73856093 ^ y * 19349663) % GrassVariants.Length)];
+                }
 
                 char c = x < l1Lines[y].Length ? l1Lines[y][x] : '*';
                 var worldPos = new Vector2(x * TileMap.TileSize, y * TileMap.TileSize);
@@ -90,6 +103,6 @@ public static class MapLoader
             }
         }
 
-        return (new TileMap(layer0, layer1, defs), spawn, enemies, objects);
+        return (new TileMap(layer0, layer1, defs, terrain), spawn, enemies, objects);
     }
 }
