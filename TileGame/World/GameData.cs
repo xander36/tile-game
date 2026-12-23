@@ -17,7 +17,7 @@ public sealed class ObjectInfo
     public string Footprint = "single";  // single | pair | full
     public string Layer = "item";        // item | floor
     public string Pickup = "bare";       // bare | never | hold_when_empty
-    public bool Blocking, Overhead, Natural, Pushable, Hitch, Lays;
+    public bool Blocking, Overhead, Natural, Pushable, Hitch, Lays, Field;
     public int Stack = 1, Weapon = 1, Yield, Uses, Holder, Bay, Power, Food;
     public float RegrowAfter, Moves;
     public WorldObjectType? RegrowTo, Spent;
@@ -36,7 +36,7 @@ public sealed class Rule
     public bool OrderFree, Hold, HeldChanges, TargetChanges;
     public string HeldAfter, TargetAfter, TargetCount;
     public string Spawn, Spawn2;
-    public int SpawnCount = 1, Cost, Heal;
+    public int SpawnCount = 1, Cost, Heal, Hits = 1;
 
     public string Label => Name == null ? Verb : $"{Verb} {Name}";
 }
@@ -89,7 +89,7 @@ public static class GameData
             i.Layer = Str(v, "layer") ?? i.Layer;
             i.Pickup = Str(v, "pickup") ?? i.Pickup;
             i.Blocking = Bool(v, "blocking"); i.Overhead = Bool(v, "overhead"); i.Natural = Bool(v, "natural");
-            i.Pushable = Bool(v, "pushable"); i.Hitch = Bool(v, "hitch"); i.Lays = Bool(v, "lays");
+            i.Pushable = Bool(v, "pushable"); i.Hitch = Bool(v, "hitch"); i.Lays = Bool(v, "lays"); i.Field = Bool(v, "field");
             i.Stack = Int(v, "stack", 1); i.Weapon = Int(v, "weapon", 1); i.Yield = Int(v, "yield");
             i.Uses = Int(v, "uses"); i.Holder = Int(v, "holder"); i.Bay = Int(v, "bay"); i.Power = Int(v, "power");
             i.Food = Int(v, "food");
@@ -113,7 +113,7 @@ public static class GameData
                 Target = Str(r, "target"), Verb = Str(r, "verb"), Name = Str(r, "name"),
                 OrderFree = Bool(r, "order_free"), Hold = Bool(r, "hold"),
                 Spawn = Str(r, "spawn"), Spawn2 = Str(r, "spawn2"), SpawnCount = Int(r, "spawn_count", 1),
-                Cost = Int(r, "cost"), Heal = Int(r, "heal"),
+                Cost = Int(r, "cost"), Heal = Int(r, "heal"), Hits = Int(r, "hits", 1),
             };
             if (r.TryGetProperty("held_after", out var ha)) { rule.HeldChanges = true; rule.HeldAfter = ha.ValueKind == JsonValueKind.String ? ha.GetString() : null; }
             if (r.TryGetProperty("target_after", out var ta)) { rule.TargetChanges = true; rule.TargetAfter = ta.ValueKind == JsonValueKind.String ? ta.GetString() : null; }

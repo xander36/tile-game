@@ -47,10 +47,12 @@
     "stubble":      {"layer": "floor", "natural": true, "regrow": {"after": 60, "becomes": "tall_grass"}},
     "reeds":        {"layer": "floor", "natural": true},
     "reeds_cut":    {"layer": "floor", "natural": true, "regrow": {"after": 60, "becomes": "reeds"}},
-    "soil":         {"layer": "floor"},
-    "sprout":       {"layer": "floor", "regrow": {"after": 30, "becomes": "crop"}},
-    "crop":         {"layer": "floor", "regrow": {"after": 30, "becomes": "crop_ripe"}},
-    "crop_ripe":    {"layer": "floor"},
+    "soil":         {"layer": "floor", "field": true},
+    "sprout":       {"layer": "floor", "field": true, "regrow": {"after": 30, "becomes": "crop"}},
+    "crop":         {"layer": "floor", "field": true, "regrow": {"after": 30, "becomes": "crop_ripe"}},
+    "crop_ripe":    {"layer": "floor", "field": true},
+    "wild_grain":   {"layer": "floor", "natural": true},
+    "grain_stubble":{"layer": "floor", "natural": true, "regrow": {"after": 120, "becomes": "wild_grain"}},
     "rail":         {"layer": "floor", "stack": 8, "lays": true},
     "belt":         {"layer": "floor", "stack": 8, "lays": true, "moves": 0.5}
   },
@@ -61,8 +63,8 @@
     {"held": "stick", "target": "stone", "verb": "COMBINE", "name": "STONE AXE", "order_free": true, "held_after": "stone_axe", "target_after": null},
     {"held": "stick", "target": "stone", "verb": "COMBINE", "name": "STONE HAMMER", "order_free": true, "held_after": "stone_hammer", "target_after": null},
 
-    {"held": "#axe", "target": "tree", "verb": "CHOP", "target_after": "stump", "spawn": "log", "spawn2": "stick"},
-    {"held": "#axe", "target": "log", "verb": "CHOP", "target_after": "board_stack", "target_count": "yield"},
+    {"held": "#axe", "target": "tree", "verb": "CHOP", "hits": 3, "target_after": "stump", "spawn": "log", "spawn2": "stick"},
+    {"held": "#axe", "target": "log", "verb": "CHOP", "hits": 2, "target_after": "board_stack", "target_count": "yield"},
     {"held": "board_stack", "target": "@empty", "verb": "BUILD", "name": "TABLE", "cost": 4, "target_after": "table"},
 
     {"held": "#blade", "target": "tall_grass", "verb": "CUT", "target_after": "stubble", "spawn": "fiber", "spawn2": "seeds"},
@@ -71,15 +73,17 @@
     {"held": "#axe", "target": "reeds", "verb": "CUT", "target_after": "reeds_cut", "spawn": "fiber"},
     {"held": "fiber", "target": "@any", "verb": "TWIST", "name": "ROPE", "hold": true, "held_after": "rope", "target_after": "keep"},
 
-    {"held": "#hammer", "target": "boulder", "verb": "BREAK", "target_after": null, "spawn": "stone", "spawn_count": 2, "spawn2": "flint"},
-    {"held": "#hammer", "target": "copper_vein", "verb": "MINE", "target_after": "use", "spawn": "copper_ore"},
-    {"held": "#hammer", "target": "tin_vein", "verb": "MINE", "target_after": "use", "spawn": "tin_ore"},
+    {"held": "#hammer", "target": "boulder", "verb": "BREAK", "hits": 2, "target_after": null, "spawn": "stone", "spawn_count": 2, "spawn2": "flint"},
+    {"held": "#hammer", "target": "copper_vein", "verb": "MINE", "hits": 2, "target_after": "use", "spawn": "copper_ore"},
+    {"held": "#hammer", "target": "tin_vein", "verb": "MINE", "hits": 2, "target_after": "use", "spawn": "tin_ore"},
 
     {"held": "clay_jug", "target": "@water", "verb": "FILL", "held_after": "water_jug", "target_after": "keep"},
     {"held": "water_jug", "target": "sprout", "verb": "WATER", "held_after": "clay_jug", "target_after": "water"},
     {"held": "water_jug", "target": "crop", "verb": "WATER", "held_after": "clay_jug", "target_after": "water"},
     {"held": "#hoe", "target": "@grass", "verb": "TILL", "target_after": "soil"},
     {"held": "seeds", "target": "soil", "verb": "PLANT", "held_after": null, "target_after": "sprout"},
+    {"held": null, "target": "wild_grain", "verb": "HARVEST", "held_after": "wheat", "target_after": "grain_stubble", "spawn": "seeds"},
+    {"held": "#blade", "target": "wild_grain", "verb": "HARVEST", "target_after": "grain_stubble", "spawn": "wheat", "spawn2": "seeds"},
     {"held": null, "target": "crop_ripe", "verb": "HARVEST", "held_after": "wheat", "target_after": "soil", "spawn": "seeds"},
     {"held": "#blade", "target": "crop_ripe", "verb": "HARVEST", "target_after": "soil", "spawn": "wheat", "spawn2": "seeds"},
     {"held": "wheat", "target": "@any", "verb": "EAT", "hold": true, "held_after": null, "target_after": "keep", "heal": 2},
@@ -91,8 +95,8 @@
 
   "stations": {
     "table": [
-      {"name": "KILN",         "out": "kiln",         "in": {"board_stack": 2, "stone": 3}},
       {"name": "HOE",          "out": "hoe",          "in": {"stick": 1, "stone": 1, "rope": 1}},
+      {"name": "KILN",         "out": "kiln",         "in": {"board_stack": 2, "stone": 3}},
       {"name": "CART",         "out": "cart",         "in": {"board_stack": 4, "rope": 2}},
       {"name": "FORGE",        "out": "forge",        "in": {"stone": 4, "clay": 2}},
       {"name": "STORAGE SHED", "out": "storage_shed", "in": {"board_stack": 6, "rope": 2}},

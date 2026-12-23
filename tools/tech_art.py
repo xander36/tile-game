@@ -182,6 +182,50 @@ def outcrop(flecks, seed, spent=False):
     return cv
 
 
+def vein(ore, seed, spent=False):
+    """An angular rock outcrop in 3/4 view: a lit top face, a shaded front face, ore showing as
+    clusters on both. Spent = knocked down to low rubble."""
+    cv = Canvas(16, 16)
+    ground_shadow(cv, 8.8, 14.2, 7.8, 1.8)
+    rp = ROCK['ramp']
+    if spent:
+        chunks = [(2, 10, 6, 13), (7, 11, 11, 14), (10, 9, 14, 13), (5, 8, 9, 11)]
+        cells = set()
+        for (x0, y0, x1, y1) in chunks:
+            for y in range(y0, y1 + 1):
+                for x in range(x0, x1 + 1):
+                    cells.add((x, y))
+                    cv.put(x, y, rp[3] if y == y0 else rp[1] if y == y1 else rp[2])
+        outline_shape(cv, cells, ROCK)
+        return cv
+    # silhouette: a faceted block, wider at the base
+    top_rows = {3: (6, 10), 4: (4, 12), 5: (3, 13), 6: (2, 13), 7: (2, 14)}
+    front_rows = {y: (1, 14) for y in range(8, 14)}
+    front_rows[13] = (2, 13)
+    top = {(x, y) for y, (a, b2) in top_rows.items() for x in range(a, b2 + 1)}
+    front = {(x, y) for y, (a, b2) in front_rows.items() for x in range(a, b2 + 1)}
+    for (x, y) in top:
+        c = rp[3] if x < 8 else rp[2]
+        if y == min(yy for (xx, yy) in top if xx == x):
+            c = rp[4] if x < 9 else rp[3]                      # the lit top rim
+        cv.put(x, y, c)
+    for (x, y) in front:
+        c = rp[1] if x < 9 else rp[0]
+        if (x in (5, 10) and y > 8) or (y == 11 and 6 < x < 9):
+            c = rp[0]                                          # facet cracks
+        cv.put(x, y, c)
+    outline_shape(cv, top | front, ROCK)
+    # ore clusters: dark rim + bright core, on the faces
+    spots = [(5, 5), (10, 6), (3, 10), (8, 9), (12, 11), (6, 12)]
+    for k, (x, y) in enumerate(spots):
+        if noise(k, seed, 3) > 0.85:
+            continue
+        cv.put(x, y, ore[1]); cv.put(x + 1, y, ore[0]); cv.put(x, y + 1, ore[0])
+        if (x + 1, y + 1) in front or (x + 1, y + 1) in top:
+            cv.put(x + 1, y + 1, ore[2])
+    return cv
+
+
 def kiln():
     """A squat clay dome on a stone footing, a dark arched mouth with embers, a smoke hole."""
     cv = Canvas(16, 20)
@@ -342,6 +386,55 @@ def soil_tile(seed=0):
     return cv
 
 
+def soil_sheet():
+    """16 frames by field-neighbour mask (N=1 E=2 S=4 W=8): furrowed earth that runs on into
+    neighbouring field tiles and gets a raised rim (lit on top, dark below) where it meets grass,
+    with rounded outer corners."""
+    sheet = Image.new('RGBA', (64, 64))
+    for mask in range(16):
+        n, e, s_, w = (mask & 1, mask & 2, mask & 4, mask & 8)
+        cv = soil_tile()
+        px = cv.px
+        def open_side(x, y):
+            return (y == 0 and not n) or (y == 15 and not s_) or (x == 0 and not w) or (x == 15 and not e)
+        for y in range(16):
+            for x in range(16):
+                # rounded outer corners: cut where two open sides meet
+                cut = ((not n and not w and x + y < 2) or (not n and not e and (15 - x) + y < 2) or
+                       (not s_ and not w and x + (15 - y) < 2) or (not s_ and not e and (15 - x) + (15 - y) < 2))
+                if cut:
+                    px[y][x] = (0, 0, 0, 0)
+                elif open_side(x, y):
+                    px[y][x] = DIRT[4] if (y == 0 or x == 0) and not (y == 15 or x == 15) else DIRT[0]
+                elif (y == 1 and not n) or (x == 1 and not w):
+                    px[y][x] = DIRT[3]                              # lit inner lip, top/left
+                elif (y == 14 and not s_) or (x == 14 and not e):
+                    px[y][x] = DIRT[1]                              # shaded inner lip, bottom/right
+        sheet.alpha_composite(cv.image(), ((mask % 4) * 16, (mask // 4) * 16))
+    return sheet
+
+
+def crop_overlay(height, ramp, head=None, seed=2):
+    """Just the plants, on a transparent tile, drawn over the joined-up soil."""
+    return plants(Canvas(16, 16), height, ramp, head, seed)
+
+
+def wild_grain():
+    """Wild grain standing in the meadow: tufts of golden stalks with seed heads, ground showing."""
+    cv = Canvas(16, 16)
+    r = WHEAT['ramp']
+    spots = [(3, 6), (9, 4), (13, 9), (5, 13), (11, 14), (1, 10), (7, 9)]
+    for i, (sx, sy) in enumerate(spots):
+        for b in (-1, 0, 1):
+            h = 5 + int(noise(sx, sy + b, 9) * 3)
+            for k in range(h):
+                x = sx + b + (b * k // 4)
+                cv.put(x, sy - k, LEAF['ramp'][1] if k < 2 else r[1 + min(2, k * 3 // h)])
+            x = sx + b + (b * h // 4)
+            cv.put(x, sy - h, r[3]); cv.put(x, sy - h - 1, r[3] if b == 0 else r[2])
+    return cv
+
+
 def plants(cv, height, ramp, head=None, seed=0):
     """Rows of plants along the furrow ridges."""
     for ry in (1, 5, 9, 13):
@@ -477,18 +570,21 @@ def build():
         'fiber': fiber(), 'seeds': seeds(), 'rope': rope(),
         'copper_ingot': ingot(COPPER), 'tin_ingot': ingot(TIN), 'bronze_ingot': ingot(BRONZE),
         'clay_jug': jug(False), 'water_jug': jug(True), 'wheat': wheat(),
-        'copper_vein': outcrop(MALACHITE, 51), 'tin_vein': outcrop(CASSITERITE, 53), 'spent_vein': outcrop(None, 55, True),
+        'copper_vein': vein((hexc('2e5a46'), hexc('5f9a6a'), hexc('d08a50')), 51),
+        'tin_vein': vein((hexc('1e1a1a'), hexc('4a4246'), hexc('d8dce0')), 53),
+        'spent_vein': vein(None, 55, spent=True),
         'kiln': kiln(), 'forge': forge(), 'sawmill': sawmill(), 'cart': cart(), 'storage_shed': storage_shed(),
         'water_wheel': water_wheel(), 'minecart': minecart(),
         'tall_grass': tufts(7, LEAF['ramp'], seed=1), 'stubble': tufts(7, FIBER['ramp'], cut=True, seed=1),
         'reeds': tufts(6, FIBER['ramp'], heads=(BARK['ramp'][1], BARK['ramp'][0]), seed=4),
         'reeds_cut': tufts(6, FIBER['ramp'], cut=True, seed=4),
-        'soil': soil_tile(),
-        'sprout': plants(soil_tile(), 1, LEAF['ramp'], seed=2),
-        'crop': plants(soil_tile(), 3, LEAF['ramp'], seed=2),
-        'crop_ripe': plants(soil_tile(), 4, WHEAT['ramp'], head=WHEAT['ramp'], seed=2),
+        'sprout': crop_overlay(1, LEAF['ramp']),
+        'crop': crop_overlay(3, LEAF['ramp']),
+        'crop_ripe': crop_overlay(4, WHEAT['ramp'], head=WHEAT['ramp']),
+        'wild_grain': wild_grain(), 'grain_stubble': tufts(7, WHEAT['ramp'], cut=True, seed=9),
     }
     imgs = {k: v.image() for k, v in out.items()}
+    imgs['soil'] = soil_sheet()
     imgs['rail'] = rail_sheet()
     imgs['belt'] = belt_sheet()
     for kind in TOOLS:

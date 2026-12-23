@@ -15,5 +15,5 @@ public enum WorldObjectType
     // stations, holders, machines
     Kiln, Forge, Sawmill, Cart, StorageShed, WaterWheel, Minecart,
     // floor layer
-    TallGrass, Stubble, Reeds, ReedsCut, Soil, Sprout, Crop, CropRipe, Rail, Belt,
+    TallGrass, Stubble, Reeds, ReedsCut, Soil, Sprout, Crop, CropRipe, Rail, Belt, WildGrain, GrainStubble,
 }

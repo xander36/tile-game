@@ -82,6 +82,8 @@ public class Game1 : Game
     // (default 20), saves the window to the PNG and exits. NP_WARP="x,y" starts the player at a cell; NP_SCENE=dungeon starts in the dungeon.
     private readonly string _shotPath = Environment.GetEnvironmentVariable("NP_SHOT");
     private int _shotFrames = int.TryParse(Environment.GetEnvironmentVariable("NP_SHOT_FRAMES"), out var f) ? f : 20;
+    private readonly int[] _shotAt = Environment.GetEnvironmentVariable("NP_SHOT_AT")?.Split(',').Select(int.Parse).ToArray();
+    private int _frameNo;
 
     // NP_SCRIPT=path plays inputs from a file (see Core/InputScript.cs); NP_RECORD=out.mp4 records
     // every frame at a fixed 1/60 s step. Both are dev tools for checking visuals.
@@ -94,6 +96,12 @@ public class Game1 : Game
     private readonly Random _rng = new();
 
     private float _deathTimer;
+    private readonly Goals _goals = new();
+    private readonly bool _demoMode = Environment.GetEnvironmentVariable("NP_DEMO") is { Length: > 0 };
+    private readonly Effects _effects = new();
+    private string _toast;
+    private float _toastTime;
+    private bool _devInfo = Environment.GetEnvironmentVariable("NP_DEV") == "1";
 
     public Game1()
     {
@@ -200,6 +208,42 @@ public class Game1 : Game
         _scenes[Scene.Overworld] = LoadScene(Scene.Overworld);
 
         _player = new Player(_scenes[_currentScene].Spawn, _playerSheet, _playerLiftingSheet);
+        if (_script != null)
+        {
+            _script.CurrentLabel = () => _player.Current?.Label;
+            _script.Facing = () => _player.Facing switch { Direction.North => 'N', Direction.South => 'S', Direction.East => 'E', _ => 'W' };
+            _script.Describe = () =>
+            {
+                var (fx, fy) = _player.FacedTile;
+                var sc = _scenes[_currentScene];
+                return $"({fx},{fy}) [{string.Join(",", sc.Objects.GetAll(fx, fy).Select(o => o.Type))}] solid={sc.Map.IsSolid(fx, fy)} held={_player.HeldType} body={Entity.BodyAt(fx, fy, _player)}";
+            };
+            _script.PathStep = (from, to) =>
+            {
+                var scene = _scenes[_currentScene];
+                var prev = new Dictionary<Point, Point> { [to] = to };
+                var q = new Queue<Point>(new[] { to });
+                while (q.Count > 0)
+                {
+                    var c = q.Dequeue();
+                    foreach (var d in new[] { new Point(0, 1), new Point(1, 0), new Point(0, -1), new Point(-1, 0) })
+                    {
+                        var n = c + d;
+                        if (prev.ContainsKey(n)) continue;
+                        if (n == from) return c;
+                        if (scene.Map.IsSolid(n.X, n.Y) || scene.Objects.IsSolid(n.X, n.Y) || Entity.BodyAt(n.X, n.Y, _player)) continue;
+                        prev[n] = c;
+                        q.Enqueue(n);
+                    }
+                }
+                return null;
+            };
+        }
+        Interactions.Hit += (t, x, y) => _effects.Swing(t, x, y);
+        Interactions.Spawned += (t, n, x, y) => _effects.Gained(t, n, x, y);
+        _goals.Completed += g => { _toast = "DONE: " + g.Title; _toastTime = 2.4f; };
+        Entity.Bodies = () => _scenes[_currentScene].Villagers.Cast<Entity>().Append(_player);
+        Interactions.Occupied = (x, y) => Entity.BodyAt(x, y);
         // Facing a villager, the player can recruit or assign it; those options come first.
         _player.CreatureOptions = p =>
         {
@@ -279,7 +323,7 @@ public class Game1 : Game
         'O' => new WorldObject(WorldObjectType.Stone, isNatural: true),
         'C' => new WorldObject(WorldObjectType.CopperVein, isNatural: true),
         'N' => new WorldObject(WorldObjectType.TinVein, isNatural: true),
-        'K' => new WorldObject(WorldObjectType.CropRipe, isNatural: true),     // a wild patch of grain
+        'K' => new WorldObject(WorldObjectType.WildGrain, isNatural: true),    // wild grain in the meadow
         _   => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -306,6 +350,8 @@ public class Game1 : Game
             if (_script.Finished && (_scriptTail -= dt) <= 0) Exit();
         }
         _time += dt;
+        _effects.Update(dt);
+        if (_toastTime > 0 && (_toastTime -= dt) <= 0) _toast = null;
         var scene = _scenes[_currentScene];
 
         if (_player.IsDead)
@@ -322,6 +368,7 @@ public class Game1 : Game
         {
             _input.Update(IsActive, scripted);
 
+            if (_input.JustPressed(Keys.F1)) _devInfo = !_devInfo;
             if (_input.JustPressed(Keys.F2))
                 _style = _style == ArtStyle.Arc ? ArtStyle.Blend : ArtStyle.Arc;
             UpdateTerrainPainting(scene);
@@ -342,6 +389,9 @@ public class Game1 : Game
                 enemy.Update(_player, scene.Map, gameTime, scene.Objects);
             foreach (var v in scene.Villagers)
                 v.Think(scene.Map, scene.Objects, _player, gameTime);
+            _goals.Update(_player, scene.Objects, dt);
+            if (GfxCheck.Frame % 30 == 0) GfxCheck.CheckCrowding(scene.Objects);
+            if (GfxCheck.Frame == 1) GfxCheck.CheckMap(scene.Map.Terrain, scene.Objects);
 
             _camera.Follow(
                 _player.Position + new Vector2(TileMap.TileSize / 2f),
@@ -409,30 +459,36 @@ public class Game1 : Game
         scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], _camera.Position, WindowW / (int)Scale, WindowH / (int)Scale);
 
         DrawYSorted(scene);
+        DrawTargetBracket(scene);
+        _effects.DrawChips(_spriteBatch, _hud.Pixel);
 
         _spriteBatch.End();
 
         // Screen-space UI (no transform)
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-
-        var anchor = (_player.Position + new Vector2(TileMap.TileSize / 2f, -_player.HeadroomAbove(_objectSprites[_style]) - 2) - _camera.Position) * Scale;
+        var sprites = _objectSprites[_style];
+        Vector2 ToScreen(Vector2 world) => (world - _camera.Position) * Scale;
+        var frame = new HudFrame
+        {
+            Player = _player, Objects = scene.Objects, Sprites = sprites, ScreenW = WindowW, ScreenH = WindowH,
+            HeadAnchor = ToScreen(_player.Position + new Vector2(TileMap.TileSize / 2f, -_player.HeadroomAbove(sprites) - 1)),
+            FeetAnchor = ToScreen(_player.Position + new Vector2(TileMap.TileSize / 2f, TileMap.TileSize)),
+            Goal = _demoMode ? null : _goals.Current, GoalIndex = _goals.Index, GoalCount = Goals.All.Length,
+            Toast = _toast, ToastAlpha = Math.Clamp(_toastTime / 0.4f, 0, 1),
+            Caption = _script?.Caption,
+            Hint = _player.Current == null ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
+            Dead = _player.IsDead, DeathAlpha = Math.Min(1f, _deathTimer / 0.3f),
+            DevLine = _devInfo ? $"F2 STYLE {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}  1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
+        };
+        // Tags only for villagers near you, so a busy village doesn't bury the screen in labels.
         foreach (var v in scene.Villagers)
-        {
-            var at = (v.Position + new Vector2(TileMap.TileSize / 2f, -v.HeadroomAbove(_objectSprites[_style]) - 2) - _camera.Position) * Scale;
-            _hud.DrawTag(_spriteBatch, v.Status, at);
-        }
-        _hud.Draw(_spriteBatch, _player, WindowW, WindowH, scene.Objects, anchor);
-        _hud.DrawStatus(_spriteBatch,
-            $"F2 STYLE: {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}   1-{QuarterTerrain.Materials.Length} PAINT: {QuarterTerrain.Materials[_paintMaterial - 1].Name}   MOUSE L/R",
-            WindowH);
-
-        if (_script?.Caption != null) _hud.DrawCaption(_spriteBatch, _script.Caption, WindowW);
-
-        if (_player.IsDead)
-        {
-            float alpha = Math.Min(1f, _deathTimer / 0.3f);
-            _hud.DrawDeathOverlay(_spriteBatch, alpha, WindowW, WindowH);
-        }
+            if (Vector2.Distance(v.Position, _player.Position) < 6 * TileMap.TileSize)
+                frame.Tags.Add((ToScreen(v.Position + new Vector2(TileMap.TileSize / 2f, -v.HeadroomAbove(sprites) - 1)), v.Status));
+        foreach (var (w, text, alpha) in _effects.Pops())
+            frame.Floats.Add((ToScreen(w), text, alpha));
+        _hud.Draw(_spriteBatch, frame);
+        GfxCheck.CheckUi(_hud.Rects, WindowW, WindowH);
+        GfxCheck.Frame++;
 
         _spriteBatch.End();
 
@@ -444,7 +500,14 @@ public class Game1 : Game
             _recorder.Capture(GraphicsDevice);
         }
 
-        if (_shotPath != null && --_shotFrames <= 0) SaveScreenshotAndExit();
+        if (_shotPath != null && _shotAt != null)
+        {
+            // NP_SHOT_AT=60,120,...: one screenshot at each frame (NP_SHOT-<frame>.png), exit after the last.
+            _frameNo++;
+            if (_shotAt.Contains(_frameNo)) SaveScreenshot(_shotPath.Replace(".png", $"-{_frameNo}.png"));
+            if (_frameNo >= _shotAt.Max()) Exit();
+        }
+        else if (_shotPath != null && --_shotFrames <= 0) { SaveScreenshot(_shotPath); Exit(); }
     }
 
     private void SavePoseSheet(string path)
@@ -473,6 +536,22 @@ public class Game1 : Game
         rt.SaveAsPng(fs, rt.Width, rt.Height);
     }
 
+    // Corner brackets on the tile E would act on, so it's never a guess which thing you'll hit.
+    // Warm for hold actions, white otherwise.
+    private void DrawTargetBracket(SceneState scene)
+    {
+        if (_player.Current is not { } opt || _player.IsDead) return;
+        var (tx, ty) = _player.FacedTile;
+        int x = tx * TileMap.TileSize, y = ty * TileMap.TileSize, n = TileMap.TileSize;
+        var c = (opt.Hold ? new Color(236, 196, 104) : Color.White) * 0.85f;
+        var px = _hud.Pixel;
+        foreach (var (cx, cy, sx, sy) in new[] { (x, y, 1, 1), (x + n - 1, y, -1, 1), (x, y + n - 1, 1, -1), (x + n - 1, y + n - 1, -1, -1) })
+        {
+            _spriteBatch.Draw(px, new Rectangle(sx > 0 ? cx : cx - 2, cy, 3, 1), c);
+            _spriteBatch.Draw(px, new Rectangle(cx, sy > 0 ? cy : cy - 2, 1, 3), c);
+        }
+    }
+
     private static Vector2 Direction2(Direction d) => d switch
     {
         Direction.North => new Vector2(0, -1), Direction.South => new Vector2(0, 1), Direction.West => new Vector2(-1, 0), _ => new Vector2(1, 0),
@@ -482,20 +561,20 @@ public class Game1 : Game
 
     protected override void OnExiting(object sender, ExitingEventArgs args)
     {
+        GfxCheck.Report();
         _recorder?.Dispose();
         _recorder = null;
         base.OnExiting(sender, args);
     }
 
-    private void SaveScreenshotAndExit()
+    private void SaveScreenshot(string path)
     {
         int w = GraphicsDevice.PresentationParameters.BackBufferWidth, h = GraphicsDevice.PresentationParameters.BackBufferHeight;
         var data = new Color[w * h];
         GraphicsDevice.GetBackBufferData(data);
         using var tex = new Texture2D(GraphicsDevice, w, h);
         tex.SetData(data);
-        using (var fs = System.IO.File.Create(_shotPath)) tex.SaveAsPng(fs, w, h);
-        Exit();
+        using (var fs = System.IO.File.Create(path)) tex.SaveAsPng(fs, w, h);
     }
 
     // Tall world objects (trees, logs, stacks, tables), enemies, and the player all occlude
@@ -504,6 +583,11 @@ public class Game1 : Game
     private void DrawYSorted(SceneState scene)
     {
         var drawables = new List<(float SortY, Action Draw)>();
+        // The player's head and body, for seeing through anything tall standing in front of them.
+        // Bodies (player and villagers): head and torso, with the row they stand on.
+        var bodies = scene.Villagers.Cast<Entity>().Append(_player)
+            .Select(b => (Rect: new Rectangle((int)b.Position.X + 3, (int)b.Position.Y - 6, 10, 20), Sort: b.Position.Y + TileMap.TileSize, IsPlayer: b == _player))
+            .ToList();
 
         foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, WindowW / (int)Scale, WindowH / (int)Scale))
         {
@@ -520,14 +604,24 @@ public class Game1 : Game
             // tile; a taller sprite (e.g. a pine tree) overhangs upward into the tile above
             // instead of being squashed to fit, and the Y-sort key still keys off the tile's
             // base, so the overhang correctly draws in front of whatever's north of it.
+            var off = obj.DrawOffset;
             var destRect = new Rectangle(
-                (int)pos.X + (TileMap.TileSize - texture.Width) / 2, (int)pos.Y + TileMap.TileSize - texture.Height,
+                (int)(pos.X + off.X) + (TileMap.TileSize - texture.Width) / 2, (int)(pos.Y + off.Y) + TileMap.TileSize - texture.Height,
                 texture.Width, texture.Height);
             var sprites = _objectSprites[_style];
+            // A canopy or stack drawn over the player turns see-through, so you're never lost behind it.
+            bool veil = false;
+            foreach (var b in bodies)
+            {
+                var overlap = Rectangle.Intersect(destRect, b.Rect);
+                if (pos.Y + TileMap.TileSize <= b.Sort || overlap.Width * overlap.Height <= 40) continue;
+                veil = true;
+                if (b.IsPlayer) GfxCheck.Note("veiled", obj.Type.ToString(), destRect);
+            }
             drawables.Add((pos.Y + TileMap.TileSize, () =>
             {
-                _spriteBatch.Draw(texture, destRect, Color.White);
-                if (obj.Contents.Count > 0) WorldObjectMap.DrawContents(_spriteBatch, sprites, obj, pos);
+                _spriteBatch.Draw(texture, destRect, veil ? Color.White * 0.55f : Color.White);
+                if (obj.Contents.Count > 0) WorldObjectMap.DrawContents(_spriteBatch, sprites, obj, pos + off);
             }));
         }
 

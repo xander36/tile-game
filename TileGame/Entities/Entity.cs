@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using TileGame.World;
 
@@ -14,6 +15,26 @@ public abstract class Entity
 
     public bool IsMoving => _stepProgress < 1f;
 
+    // Bodies (the player, villagers) never share a tile: a step into a tile another body stands on,
+    // or is stepping into, doesn't start. Game1 supplies the current scene's bodies.
+    public virtual bool IsBody => false;
+    public static Func<IEnumerable<Entity>> Bodies;
+
+    private static Point TileOf(Vector2 p) => new((int)MathF.Round(p.X / TileMap.TileSize), (int)MathF.Round(p.Y / TileMap.TileSize));
+
+    // The tiles this entity holds: where it stands, plus where it's headed while mid-step.
+    // Mid-step a body holds both the tile it's leaving and the one it's entering; standing, only its own.
+    public bool Holds(Point t) => IsMoving ? TileOf(_stepFrom) == t || TileOf(_stepTo) == t : TileOf(Position) == t;
+
+    public static bool BodyAt(int x, int y, Entity except = null)
+    {
+        if (Bodies == null) return false;
+        var t = new Point(x, y);
+        foreach (var b in Bodies())
+            if (b != except && b.Holds(t)) return true;
+        return false;
+    }
+
     // Cardinal, single-tile glide: starts a move to the adjacent tile in `direction` if it's
     // clear, then AdvanceStep interpolates Position there over time. Always lands exactly on
     // the tile grid when it completes, so entities never rest at a sub-tile offset.
@@ -23,6 +44,7 @@ public abstract class Entity
 
         var to = Position + direction * TileMap.TileSize;
         if (Overlaps(to, map, objects)) return false;
+        if (IsBody && BodyAt(TileOf(to).X, TileOf(to).Y, this)) return false;
 
         _stepFrom = Position;
         _stepTo = to;
@@ -51,7 +73,7 @@ public abstract class Entity
     protected void SnapPosition(Vector2 pos)
     {
         Position = pos;
-        _stepFrom = _stepTo = pos;
+        _stepFrom = _stepTo = RoundToNearestTile(pos);
         _stepProgress = 1f;
     }
 

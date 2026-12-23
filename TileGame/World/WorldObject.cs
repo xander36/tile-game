@@ -21,6 +21,15 @@ public class WorldObject
     public bool Watered;                 // crops grow twice as fast
     public bool Moving;                  // a minecart under way
     public Microsoft.Xna.Framework.Vector2 Slide;   // draw offset while sliding into its tile
+    public int Hits;                     // swings taken so far toward a multi-hit rule
+    public float Shake;                  // seconds of hit-shake left
+    public float Hop;                    // seconds of spawn-hop left (arcs up while it slides in)
+    public const float HopTime = 0.35f;
+
+    // Where to draw it relative to its cell: sliding in, hopping, shaking from a hit.
+    public Microsoft.Xna.Framework.Vector2 DrawOffset =>
+        Slide + new Microsoft.Xna.Framework.Vector2(Shake > 0 ? ((int)(Shake * 60) % 2 == 0 ? 1 : -1) : 0,
+            Hop > 0 ? -System.MathF.Round(System.MathF.Sin(System.MathF.PI * (1 - Hop / HopTime)) * 6) : 0);
     public Direction Dir = Direction.East;   // rails, belts, laid things
 
     public ObjectInfo Info => GameData.Info(Type);

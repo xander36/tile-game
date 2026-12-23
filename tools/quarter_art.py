@@ -196,14 +196,15 @@ class BlendStyle(Style):
         if mat == 'stone':
             if any(not inside(X, Y + k) for k in range(1, 3)):            # raised side
                 return self.STONE[0]
-            if cobble_mortar(x, y):
-                return self.STONE[0]
-            # each cobble lit from the top left
-            if cobble_mortar(x, y - 1) or cobble_mortar(x - 1, y):
-                return self.STONE[3]
-            if cobble_mortar(x, y + 1) or cobble_mortar(x + 1, y):
-                return self.STONE[1]
-            return self.STONE[2]
+            # natural bedrock: irregular slabs split by crevices, each slab lit from the top left
+            d1, d2, (sx, sy) = bedrock(x, y)
+            if d2 - d1 < 1.1:
+                return self.STONE[0]                                       # crevice
+            if d2 - d1 < 2.0 and (x - sx) + (y - sy) > 0:
+                return self.STONE[1]                                       # shaded lip, bottom right
+            if d1 < 2.2 and (x - sx) + (y - sy) < -0.5:
+                return self.STONE[3]                                       # lit face, top left
+            return self.STONE[1] if hash01(x, y, 61) < 0.07 else self.STONE[2]
         ramp = {'path': self.DIRT, 'sand': self.SAND}[mat]
         # sunken path: a darker lip under its north edge; sand: a lit lip instead
         if any(not inside(X, Y - k) for k in range(1, 3)):
@@ -213,6 +214,22 @@ class BlendStyle(Style):
         if n > 0.93:
             return ramp[3]
         return ramp[2] if (hash01(x // 2, y // 2, 7) < 0.5) else ramp[1] if mat == 'path' else ramp[2]
+
+
+BEDROCK_SEEDS = [(2.5, 3.0), (9.5, 1.5), (13.5, 7.5), (6.0, 8.5), (1.5, 12.5), (10.0, 12.0), (15.0, 14.5)]
+
+
+def bedrock(x, y):
+    """Distances to the nearest and second-nearest slab centre (wrapping every 16px so the tile
+    repeats seamlessly) and the nearest centre itself, unwrapped toward (x, y)."""
+    best = []
+    for (cx, cy) in BEDROCK_SEEDS:
+        for ox in (-16, 0, 16):
+            for oy in (-16, 0, 16):
+                px, py = cx + ox, cy + oy
+                best.append((math.hypot(x + 0.5 - px, (y + 0.5 - py) * 1.25), (px, py)))
+    best.sort()
+    return best[0][0], best[1][0], best[0][1]
 
 
 def cobble_mortar(x, y):

@@ -29,11 +29,15 @@ public static class Automation
     public static void Tick(TileMap map, WorldObjectMap objects, float dt)
     {
         foreach (var (_, _, o) in objects.AllObjects())
+        {
+            if (o.Hop > 0) o.Hop = Math.Max(0, o.Hop - dt);
+            if (o.Shake > 0) o.Shake = Math.Max(0, o.Shake - dt);
             if (o.Slide != Vector2.Zero)
             {
                 float k = Math.Max(0f, 1f - dt / MinecartStep * 1.0f);
                 o.Slide = o.Slide.Length() < 0.5f ? Vector2.Zero : o.Slide * k;
             }
+        }
 
         _beltClock += dt;
         if (_beltClock >= 0.5f) { _beltClock -= 0.5f; MoveBelts(map, objects); }

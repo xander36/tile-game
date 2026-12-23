@@ -180,6 +180,16 @@ public class WorldObjectMap
             if (x < startX || x >= endX || y < startY || y >= endY) continue;
             if (!sprites.TryGetValue(f.Type, out var tex)) continue;
             int col = 0, row = 0;
+            if (f.Info.Field && sprites.TryGetValue(WorldObjectType.Soil, out var soilTex))
+            {
+                // Tilled ground joins its neighbours (frame = which sides are also field); the crop
+                // growing in it is a transparent overlay on top.
+                int m = FieldMask(x, y);
+                var cell = new Rectangle(x * TileMap.TileSize, y * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize);
+                sb.Draw(soilTex, cell, new Rectangle(m % 4 * TileMap.TileSize, m / 4 * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize), Color.White);
+                if (f.Type != WorldObjectType.Soil) sb.Draw(tex, cell, new Rectangle(0, 0, TileMap.TileSize, TileMap.TileSize), Color.White);
+                continue;
+            }
             if (f.Type == WorldObjectType.Rail)
             {
                 int mask = Automation.RailMask(this, x, y);
@@ -197,6 +207,12 @@ public class WorldObjectMap
         }
     }
 
+    private bool IsField(int x, int y) => Floor(x, y) is { } f && f.Info.Field;
+
+    // Neighbour mask N=1 E=2 S=4 W=8 of field tiles around (x, y).
+    public int FieldMask(int x, int y) =>
+        (IsField(x, y - 1) ? 1 : 0) | (IsField(x + 1, y) ? 2 : 0) | (IsField(x, y + 1) ? 4 : 0) | (IsField(x - 1, y) ? 8 : 0);
+
     public void DrawGroundClutter(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, Vector2 cameraPos, int viewPixelW, int viewPixelH)
     {
         foreach (var (x, y, obj) in VisibleObjects(cameraPos, viewPixelW, viewPixelH))
@@ -206,7 +222,7 @@ public class WorldObjectMap
 
             if (FootprintFor(obj.Type) == FootprintShape.FullTile)      // a non-blocking full-cell thing (minecart)
             {
-                var at = new Vector2(x * TileMap.TileSize, y * TileMap.TileSize) + obj.Slide;
+                var at = new Vector2(x * TileMap.TileSize, y * TileMap.TileSize) + obj.DrawOffset;
                 sb.Draw(texture, new Rectangle((int)at.X + (TileMap.TileSize - texture.Width) / 2,
                     (int)at.Y + TileMap.TileSize - texture.Height, texture.Width, texture.Height), Color.White);
                 DrawContents(sb, sprites, obj, at);
@@ -215,23 +231,32 @@ public class WorldObjectMap
             bool isPair = FootprintFor(obj.Type) == FootprintShape.VerticalPair;
             var source = isPair ? ItemSpriteLayout.VerticalPairGround : ItemSpriteLayout.IconFor(obj.Type);
             var r = ClutterRect(x, y, obj);
-            r.Offset((int)obj.Slide.X, (int)obj.Slide.Y);
+            r.Offset((int)obj.DrawOffset.X, (int)obj.DrawOffset.Y);
             sb.Draw(texture, r, source, Color.White);
         }
     }
 
     // What a holder carries, drawn as its items' ground icons on top of it (a cart's load, a
     // minecart's cargo, a station's deposits), so the world shows where everything is.
+    // Only open carriers show their load in the world, sitting in the bed or tub; stations and
+    // sheds keep theirs out of sight (the HUD panel lists it when you face them).
+    private static readonly Dictionary<WorldObjectType, Point[]> CargoSpots = new()
+    {
+        [WorldObjectType.Cart] = new[] { new Point(2, 1), new Point(6, 1) },
+        [WorldObjectType.Minecart] = new[] { new Point(4, 1) },
+    };
+
     public static void DrawContents(SpriteBatch sb, IReadOnlyDictionary<WorldObjectType, Texture2D> sprites, WorldObject obj, Vector2 cell)
     {
+        if (!CargoSpots.TryGetValue(obj.Type, out var spots)) return;
         int i = 0;
         foreach (var st in obj.Contents)
         {
+            if (i >= spots.Length) break;
             if (!sprites.TryGetValue(st.Type, out var tex)) continue;
-            var src = GameData.Info(st.Type).Footprint == "full" ? tex.Bounds : ItemSpriteLayout.IconFor(st.Type);
-            var dest = new Rectangle((int)cell.X + (i % 2) * 8, (int)cell.Y + (i / 2) * 5 - 2, 8, 8);
-            sb.Draw(tex, dest, src, Color.White);
-            if (++i >= 4) break;
+            var src = GameData.Info(st.Type).Footprint == "full" ? new Rectangle(0, 0, 8, 8) : ItemSpriteLayout.IconFor(st.Type);
+            sb.Draw(tex, new Rectangle((int)cell.X + spots[i].X, (int)cell.Y + spots[i].Y, 8, 8), src, Color.White);
+            i++;
         }
     }
 

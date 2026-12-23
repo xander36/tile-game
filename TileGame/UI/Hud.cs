@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using TileGame.Entities;
@@ -6,17 +8,56 @@ using TileGame.World;
 
 namespace TileGame.UI;
 
+// Everything the HUD needs for one frame, gathered by Game1.
+public sealed class HudFrame
+{
+    public Player Player;
+    public WorldObjectMap Objects;
+    public IReadOnlyDictionary<WorldObjectType, Texture2D> Sprites;
+    public int ScreenW, ScreenH;
+    public Vector2 HeadAnchor;            // screen point just above the player's head (and load)
+    public Vector2 FeetAnchor;            // screen point just below the player's feet
+    public Goals.Goal Goal;
+    public int GoalIndex, GoalCount;
+    public string Toast;                  // a short banner (goal done), or null
+    public float ToastAlpha;
+    public string Caption;                // scripted demo caption, or null
+    public List<(Vector2 Anchor, string Text)> Tags = new();
+    public List<(Vector2 At, string Text, float Alpha)> Floats = new();
+    public string DevLine;                // F1 developer info, or null
+    public string Hint;                   // why nothing can be done here, when nothing can
+    public bool Dead;
+    public float DeathAlpha;
+}
+
+// Screen-space UI. Each element has a fixed home so nothing collides:
+//   top left     hearts, then the current goal
+//   top centre   toast banner; scripted captions just below it (goals hide while a caption shows)
+//   bottom left  the hand slot (the game's only slot)
+//   bottom right the panel for whatever station or holder you face
+//   over head    the prompt: [E] action, [Q] next choice (moves below the feet if it would hit a panel)
+// Rects records every box drawn this frame, so the graphics check can prove none overlap.
 public class Hud
 {
-    private const int HeartSize = 14;
-    private const int HeartGap  = 4;
-    private const int Margin    = 10;
-    private const int TextScale = 2;
+    private const int Margin = 10;
+    private const int S = 2;                      // text scale: 3x5 glyphs drawn 6x10
+    private const int LineH = 5 * S + 6;
+
+    private static readonly Color PanelBg = new(16, 20, 14, 215);
+    private static readonly Color PanelEdge = new(96, 88, 64);
+    private static readonly Color TextCol = new(228, 222, 200);
+    private static readonly Color Dim = new(150, 148, 128);
+    private static readonly Color Good = new(150, 206, 116);
+    private static readonly Color Warm = new(236, 196, 104);
+    private static readonly Color KeyFace = new(236, 228, 196);
+    private static readonly Color KeyInk = new(30, 28, 22);
 
     private readonly Texture2D _pixel;
     private readonly Texture2D _heartFull;
     private readonly Texture2D _heartEmpty;
     private readonly PixelFont _font;
+
+    public List<(string Name, Rectangle Rect)> Rects { get; } = new();
 
     public Hud(GraphicsDevice gd, Texture2D heartFull, Texture2D heartEmpty, Texture2D font)
     {
@@ -27,98 +68,286 @@ public class Hud
         _font = new PixelFont(font);
     }
 
-    // labelAnchor: the screen point just above the player (and whatever it carries overhead);
-    // the interaction label sits centred on top of it.
-    public void Draw(SpriteBatch sb, Player player, int screenW, int screenH, WorldObjectMap objects, Vector2 labelAnchor)
+    public Texture2D Pixel => _pixel;
+
+    // ------------------------------------------------------------------ frame
+
+    public void Draw(SpriteBatch sb, HudFrame f)
     {
-        for (int i = 0; i < player.MaxHealth; i++)
-        {
-            var rect = new Rectangle(
-                Margin + i * (HeartSize + HeartGap),
-                Margin,
-                HeartSize, HeartSize);
+        Rects.Clear();
+        DrawHearts(sb, f);
+        if (f.Caption == null) DrawGoal(sb, f);
+        DrawHand(sb, f);
+        DrawPanel(sb, f);
+        if (f.Toast != null) DrawToast(sb, f);
+        if (f.Caption != null) DrawCaption(sb, f.Caption, f.ScreenW);
+        if (f.DevLine != null) DrawDev(sb, f);
+        DrawPrompt(sb, f);
+        DrawTags(sb, f);
+        DrawFloats(sb, f);
+        if (f.Dead) sb.Draw(_pixel, new Rectangle(0, 0, f.ScreenW, f.ScreenH), new Color(180, 0, 0, (int)(f.DeathAlpha * 200)));
+    }
 
-            sb.Draw(i < player.Health ? _heartFull : _heartEmpty, rect, Color.White);
+    // ------------------------------------------------------------------ pieces
+
+    private void DrawHearts(SpriteBatch sb, HudFrame f)
+    {
+        var p = f.Player;
+        for (int i = 0; i < p.MaxHealth; i++)
+            sb.Draw(i < p.Health ? _heartFull : _heartEmpty, new Rectangle(Margin + i * 18, Margin, 14, 14), Color.White);
+        Rects.Add(("hearts", new Rectangle(Margin, Margin, p.MaxHealth * 18 - 4, 14)));
+    }
+
+    private void DrawGoal(SpriteBatch sb, HudFrame f)
+    {
+        if (f.Goal == null) return;
+        string head = $"GOAL {f.GoalIndex + 1}/{f.GoalCount}";
+        int w = Math.Max(_font.MeasureWidth(f.Goal.Title, S), _font.MeasureWidth(f.Goal.Hint, S)) + 16;
+        w = Math.Max(w, _font.MeasureWidth(head, S) + 16);
+        var r = new Rectangle(Margin, Margin + 22, w, LineH * 3 + 6);
+        Box(sb, r, "goal");
+        _font.DrawString(sb, head, new Vector2(r.X + 8, r.Y + 6), Warm, S);
+        _font.DrawString(sb, f.Goal.Title, new Vector2(r.X + 8, r.Y + 6 + LineH), TextCol, S);
+        _font.DrawString(sb, f.Goal.Hint, new Vector2(r.X + 8, r.Y + 6 + 2 * LineH), Dim, S);
+    }
+
+    // The one slot: what's in hand, drawn big, with its name and a stack's count.
+    private void DrawHand(SpriteBatch sb, HudFrame f)
+    {
+        var p = f.Player;
+        var slot = new Rectangle(Margin, f.ScreenH - Margin - 56, 56, 56);
+        Box(sb, slot, "hand");
+        sb.Draw(_pixel, new Rectangle(slot.X + 4, slot.Y + 4, slot.Width - 8, slot.Height - 8), new Color(34, 40, 28, 220));
+        string name, sub = null;
+        if (p.Hitched is { } cart)
+        {
+            Icon(sb, f, cart.Type, slot.Center, 44);
+            name = "PULLING " + GameData.Display(cart.Type);
+            sub = cart.Contents.Count == 0 ? "EMPTY" : string.Join(" ", cart.Contents.Select(c => $"{GameData.Display(c.Type)} {c.Count}"));
         }
-
-        var opt = player.Current;
-        if (opt != null)
+        else if (p.Held is { } h)
         {
-            string label = opt.Label + (opt.Hold ? " (HOLD)" : "") + (player.Options.Count > 1 ? $"  Q {player.Choice + 1}/{player.Options.Count}" : "");
-            int width = _font.MeasureWidth(label, TextScale);
-            var pos = new Vector2(MathF.Round(labelAnchor.X - width / 2f), MathF.Round(labelAnchor.Y - 5 * TextScale - 4));
-            pos.X = Math.Clamp(pos.X, 2, screenW - width - 2);
-            pos.Y = Math.Max(pos.Y, 2);
-            sb.Draw(_pixel, new Rectangle((int)pos.X - 3, (int)pos.Y - 3, width + 6, 5 * TextScale + 6), new Color(0, 0, 0, 120));
-            if (player.HoldProgress > 0)
-                sb.Draw(_pixel, new Rectangle((int)pos.X - 3, (int)pos.Y + 5 * TextScale + 1, (int)((width + 6) * player.HoldProgress), 2), new Color(230, 200, 120));
-            _font.DrawString(sb, label, pos, Color.White, TextScale);
-        }
-
-        // Top right: what's in hand (with a stack's count) and, facing a station, what its current
-        // plan still needs.
-        var lines = new System.Collections.Generic.List<string>();
-        if (player.Held is { } h)
-            lines.Add("HAND: " + GameData.Display(h.Type) + (h.Count > 1 ? $" x{h.Count}" : ""));
-        if (player.Hitched is { } cart)
-            lines.Add("PULLING CART" + (cart.Contents.Count > 0 ? ": " + string.Join(", ", cart.Contents.ConvertAll(c => $"{GameData.Display(c.Type)} {c.Count}")) : ""));
-        if (objects != null)
-        {
-            var (tx, ty) = player.FacedTile;
-            foreach (var o in objects.GetAll(tx, ty))
+            Icon(sb, f, h.Type, slot.Center, 44);
+            name = GameData.Display(h.Type);
+            if (h.Count > 1)
             {
-                if (Interactions.CurrentRecipe(o) is { } rec)
-                {
-                    var parts = rec.In.ConvertAll(i => $"{GameData.Display(i.Type)} {Math.Min(o.CountOf(i.Type), i.Count)}/{i.Count}");
-                    lines.Add($"{GameData.Display(o.Type)} PLAN: {rec.Name}");
-                    lines.Add("  " + string.Join("  ", parts) + (rec.Strike != null ? $"  THEN STRIKE ({rec.Strike.ToUpperInvariant()})" : "")
-                        + (rec.Powered > 0 ? (Interactions.Powered(objects, tx, ty) ? "  POWERED" : "  NEEDS WATER WHEEL") : ""));
-                }
-                else if (o.Info.Holder > 0 && o.Contents.Count > 0)
-                    lines.Add(GameData.Display(o.Type) + ": " + string.Join(", ", o.Contents.ConvertAll(c => $"{GameData.Display(c.Type)} {c.Count}")));
+                sub = $"STACK OF {h.Count}";
+                string c = h.Count.ToString();
+                _font.DrawString(sb, c, new Vector2(slot.Right - 6 - _font.MeasureWidth(c, S), slot.Bottom - 6 - 5 * S), KeyFace, S);
             }
         }
-        for (int i = 0; i < lines.Count; i++)
+        else
         {
-            int w = _font.MeasureWidth(lines[i], TextScale);
-            // bottom right, above the status bar, clear of captions along the top
-            var p = new Vector2(screenW - w - Margin, screenH - 5 * TextScale - 30 - (lines.Count - 1 - i) * (5 * TextScale + 6));
-            sb.Draw(_pixel, new Rectangle((int)p.X - 3, (int)p.Y - 3, w + 6, 5 * TextScale + 6), new Color(0, 0, 0, 130));
-            _font.DrawString(sb, lines[i], p, Color.White, TextScale);
+            name = "EMPTY HANDS";
+            sub = "ONE THING AT A TIME";
+        }
+        int tw = Math.Max(_font.MeasureWidth(name, S), sub == null ? 0 : _font.MeasureWidth(sub, S)) + 16;
+        int th = sub == null ? LineH + 8 : 2 * LineH + 8;
+        var label = new Rectangle(slot.Right + 4, slot.Bottom - th, tw, th);
+        Box(sb, label, "hand label");
+        _font.DrawString(sb, name, new Vector2(label.X + 8, label.Y + 6), p.Held == null && p.Hitched == null ? Dim : TextCol, S);
+        if (sub != null) _font.DrawString(sb, sub, new Vector2(label.X + 8, label.Y + 6 + LineH), Dim, S);
+    }
+
+    // Facing a station or holder: what it's set to make, what it still needs, what it holds.
+    private void DrawPanel(SpriteBatch sb, HudFrame f)
+    {
+        if (f.Objects == null) return;
+        var (tx, ty) = f.Player.FacedTile;
+        var target = f.Objects.GetAll(tx, ty).FirstOrDefault(o => Interactions.CurrentRecipe(o) != null || o.Info.Holder > 0);
+        if (target == null) return;
+
+        var rows = new List<(WorldObjectType? Icon, string Text, Color Col)>();
+        string title = GameData.Display(target.Type);
+        string corner;
+        if (Interactions.CurrentRecipe(target) is { } rec)
+        {
+            var list = GameData.Stations[target.Info.Station];
+            corner = $"PLAN {target.RecipeIndex % list.Count + 1}/{list.Count}";
+            rows.Add((rec.Out, "MAKES " + rec.Name + (rec.Count > 1 ? $" X{rec.Count}" : ""), Warm));
+            int batches = rec.Powered > 0 ? rec.Queue : 1;
+            foreach (var i in rec.In)
+            {
+                int need = i.Count * batches;
+                int have = Math.Min(target.CountOf(i.Type), need);
+                rows.Add((i.Type, $"{GameData.Display(i.Type)}  {have}/{need}", have >= i.Count ? Good : TextCol));
+            }
+            if (rec.Strike != null) rows.Add((null, $"THEN STRIKE WITH A {rec.Strike.ToUpperInvariant()}", Dim));
+            if (rec.Powered > 0) rows.Add((null, Interactions.Powered(f.Objects, tx, ty) ? "POWERED: WORKS BY ITSELF" : "NEEDS A WATER WHEEL BESIDE IT", Dim));
+            if (target.Contents.Count == 0 && list.Count > 1) rows.Add((null, "EMPTY HANDS: CHANGE PLAN", Dim));
+        }
+        else
+        {
+            corner = $"{target.Contents.Count}/{target.Info.Holder} BAYS";
+            if (target.Contents.Count == 0) rows.Add((null, "EMPTY", Dim));
+            foreach (var c in target.Contents) rows.Add((c.Type, $"{GameData.Display(c.Type)}  {c.Count}", TextCol));
+        }
+
+        int w = Math.Max(_font.MeasureWidth(title, S) + _font.MeasureWidth(corner, S) + 24,
+            rows.Max(r => _font.MeasureWidth(r.Text, S) + (r.Icon != null ? 26 : 0)) + 16);
+        int h = 8 + LineH + rows.Count * (LineH + 4) + 4;
+        var box = new Rectangle(f.ScreenW - Margin - w, f.ScreenH - Margin - h, w, h);
+        Box(sb, box, "panel");
+        _font.DrawString(sb, title, new Vector2(box.X + 8, box.Y + 6), KeyFace, S);
+        _font.DrawString(sb, corner, new Vector2(box.Right - 8 - _font.MeasureWidth(corner, S), box.Y + 6), Dim, S);
+        int y = box.Y + 8 + LineH;
+        foreach (var (icon, text, col) in rows)
+        {
+            int x = box.X + 8;
+            if (icon is { } t) { Icon(sb, f, t, new Point(x + 9, y + 7), 18); x += 26; }
+            _font.DrawString(sb, text, new Vector2(x, y + 2), col, S);
+            y += LineH + 4;
         }
     }
 
-    // A small name tag centred above a point (villager status).
-    public void DrawTag(SpriteBatch sb, string text, Vector2 anchor)
+    // [E] verb (with swing pips or a hold bar), and [Q] the next choice when there are several.
+    private void DrawPrompt(SpriteBatch sb, HudFrame f)
     {
-        if (string.IsNullOrEmpty(text)) return;
-        int w = _font.MeasureWidth(text, 1) * 2 / 2;
-        var pos = new Vector2(MathF.Round(anchor.X - w), MathF.Round(anchor.Y - 12));
-        sb.Draw(_pixel, new Rectangle((int)pos.X - 2, (int)pos.Y - 2, w * 2 + 4, 14), new Color(20, 40, 20, 150));
-        _font.DrawString(sb, text, pos, new Color(210, 230, 190), 2);
+        var p = f.Player;
+        var opt = p.Current;
+        if (f.Dead) return;
+        if (opt == null)
+        {
+            if (f.Hint == null) return;
+            int hw = _font.MeasureWidth(f.Hint, S) + 12;
+            var hr = new Rectangle((int)MathF.Round(f.HeadAnchor.X - hw / 2f), (int)f.HeadAnchor.Y - LineH - 8, hw, LineH + 6);
+            hr.X = Math.Clamp(hr.X, 2, f.ScreenW - hw - 2);
+            if (hr.Y < 2 || Rects.Any(q => q.Rect.Intersects(hr))) hr.Y = (int)f.FeetAnchor.Y + 4;
+            sb.Draw(_pixel, hr, new Color(16, 20, 14, 150));
+            _font.DrawString(sb, f.Hint, new Vector2(hr.X + 6, hr.Y + 4), Dim, S);
+            Rects.Add(("hint", hr));
+            return;
+        }
+        string verb = opt.Label;
+        int pipsW = opt.Need > 1 ? opt.Need * 6 + 4 : 0;
+        string next = p.Options.Count > 1 ? "NEXT: " + p.Options[(p.Choice + 1) % p.Options.Count].Label : null;
+        string count = $"  {p.Choice + 1}/{p.Options.Count}";
+        int line1 = 24 + _font.MeasureWidth(verb, S) + pipsW + (opt.Hold ? _font.MeasureWidth(" HOLD", S) + 6 : 0);
+        int line2 = next == null ? 0 : 24 + _font.MeasureWidth(next + count, S);
+        int w = Math.Max(line1, line2) + 8;
+        int h = next == null ? LineH + 8 : 2 * LineH + 10;
+
+        var r = new Rectangle((int)MathF.Round(f.HeadAnchor.X - w / 2f), (int)f.HeadAnchor.Y - h - 2, w, h);
+        r.X = Math.Clamp(r.X, 2, f.ScreenW - w - 2);
+        if (r.Y < 2 || Rects.Any(q => q.Rect.Intersects(r)))
+        {
+            r.Y = (int)f.FeetAnchor.Y + 4;                     // no room above: hang it below the feet
+            if (Rects.Any(q => q.Rect.Intersects(r)))           // still crowded: beside the player
+                r.X = Math.Clamp((int)f.HeadAnchor.X + 28, 2, f.ScreenW - w - 2);
+        }
+        Box(sb, r, "prompt");
+
+        int y = r.Y + 5;
+        Key(sb, "E", r.X + 5, y - 1);
+        _font.DrawString(sb, verb, new Vector2(r.X + 24, y + 1), TextCol, S);
+        int x = r.X + 24 + _font.MeasureWidth(verb, S) + 6;
+        if (opt.Need > 1)
+            for (int i = 0; i < opt.Need; i++)
+                sb.Draw(_pixel, new Rectangle(x + i * 6, y + 4, 4, 4), i < opt.Done ? Warm : new Color(80, 78, 64));
+        if (opt.Hold)
+        {
+            _font.DrawString(sb, "HOLD", new Vector2(x, y + 1), Warm, S);
+            sb.Draw(_pixel, new Rectangle(r.X + 3, r.Y + LineH + 4, (int)((w - 6) * p.HoldProgress), 2), Warm);
+        }
+        if (next != null)
+        {
+            y += LineH + 2;
+            Key(sb, "Q", r.X + 5, y - 1);
+            _font.DrawString(sb, next, new Vector2(r.X + 24, y + 1), Dim, S);
+            _font.DrawString(sb, count, new Vector2(r.X + 24 + _font.MeasureWidth(next, S), y + 1), new Color(110, 108, 92), S);
+        }
     }
 
-    // One line of small text along the bottom edge (dev status: art style, paint material).
-    public void DrawStatus(SpriteBatch sb, string text, int screenH)
+    // Villager name tags: placed so they never cover each other or a panel; dropped if no room.
+    private void DrawTags(SpriteBatch sb, HudFrame f)
     {
-        var pos = new Vector2(Margin, screenH - Margin - 5 * TextScale);
-        sb.Draw(_pixel, new Rectangle(0, (int)pos.Y - 4, _font.MeasureWidth(text, TextScale) + Margin * 2, 5 * TextScale + 8), new Color(0, 0, 0, 140));
-        _font.DrawString(sb, text, pos, Color.White, TextScale);
+        foreach (var (anchor, text) in f.Tags.OrderByDescending(t => t.Anchor.Y))
+        {
+            if (string.IsNullOrEmpty(text)) continue;
+            int w = _font.MeasureWidth(text, S) + 8;
+            var r = new Rectangle((int)MathF.Round(anchor.X - w / 2f), (int)anchor.Y - LineH - 2, w, LineH);
+            bool placed = false;
+            for (int tries = 0; tries < 4 && !placed; tries++)
+            {
+                if (r.X >= 0 && r.Right <= f.ScreenW && r.Y >= 0 && !Rects.Any(q => q.Rect.Intersects(r))) placed = true;
+                else r.Y -= LineH + 2;
+            }
+            if (!placed) continue;
+            sb.Draw(_pixel, r, new Color(14, 26, 14, 170));
+            _font.DrawString(sb, text, new Vector2(r.X + 4, r.Y + 3), new Color(200, 224, 180), S);
+            Rects.Add(("tag", r));
+        }
     }
 
-    // A caption centred near the top of the screen (used by scripted demo runs).
+    private void DrawFloats(SpriteBatch sb, HudFrame f)
+    {
+        foreach (var (at, text, alpha) in f.Floats)
+        {
+            int w = _font.MeasureWidth(text, S);
+            var pos = new Vector2(MathF.Round(at.X - w / 2f), MathF.Round(at.Y));
+            _font.DrawString(sb, text, pos + new Vector2(1, 1), new Color(0, 0, 0) * (alpha * 0.7f), S);
+            _font.DrawString(sb, text, pos, Warm * alpha, S);
+        }
+    }
+
+    private void DrawToast(SpriteBatch sb, HudFrame f)
+    {
+        int w = _font.MeasureWidth(f.Toast, S) + 24;
+        var r = new Rectangle((f.ScreenW - w) / 2, Margin, w, LineH + 8);
+        sb.Draw(_pixel, r, new Color(44, 60, 28) * (0.9f * f.ToastAlpha));
+        sb.Draw(_pixel, new Rectangle(r.X, r.Bottom - 2, r.Width, 2), Good * f.ToastAlpha);
+        _font.DrawString(sb, f.Toast, new Vector2(r.X + 12, r.Y + 5), TextCol * f.ToastAlpha, S);
+        Rects.Add(("toast", r));
+    }
+
+    // A caption centred near the top (scripted demo runs).
     public void DrawCaption(SpriteBatch sb, string text, int screenW)
     {
         const int scale = 3;
         int w = _font.MeasureWidth(text, scale);
-        var pos = new Vector2((screenW - w) / 2, 34);
-        sb.Draw(_pixel, new Rectangle((int)pos.X - 10, (int)pos.Y - 8, w + 20, 5 * scale + 16), new Color(0, 0, 0, 170));
-        _font.DrawString(sb, text, pos, Color.White, scale);
+        var r = new Rectangle((screenW - w) / 2 - 10, 36, w + 20, 5 * scale + 16);
+        sb.Draw(_pixel, r, new Color(0, 0, 0, 170));
+        _font.DrawString(sb, text, new Vector2(r.X + 10, r.Y + 8), Color.White, scale);
+        Rects.Add(("caption", r));
     }
 
-    public void DrawDeathOverlay(SpriteBatch sb, float alpha, int screenW, int screenH)
+    private void DrawDev(SpriteBatch sb, HudFrame f)
     {
-        var overlay = new Color(180, 0, 0, (int)(alpha * 200));
-        sb.Draw(_pixel, new Rectangle(0, 0, screenW, screenH), overlay);
+        int w = _font.MeasureWidth(f.DevLine, S) + 12;
+        var r = new Rectangle(f.ScreenW - Margin - w, Margin, w, LineH + 4);
+        sb.Draw(_pixel, r, new Color(0, 0, 0, 150));
+        _font.DrawString(sb, f.DevLine, new Vector2(r.X + 6, r.Y + 4), Dim, S);
+        Rects.Add(("dev", r));
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private void Box(SpriteBatch sb, Rectangle r, string name)
+    {
+        sb.Draw(_pixel, r, PanelBg);
+        sb.Draw(_pixel, new Rectangle(r.X, r.Y, r.Width, 1), PanelEdge);
+        sb.Draw(_pixel, new Rectangle(r.X, r.Bottom - 1, r.Width, 1), PanelEdge * 0.6f);
+        sb.Draw(_pixel, new Rectangle(r.X, r.Y, 1, r.Height), PanelEdge * 0.8f);
+        sb.Draw(_pixel, new Rectangle(r.Right - 1, r.Y, 1, r.Height), PanelEdge * 0.6f);
+        Rects.Add((name, r));
+    }
+
+    private void Key(SpriteBatch sb, string k, int x, int y)
+    {
+        sb.Draw(_pixel, new Rectangle(x, y, 14, 13), KeyFace);
+        sb.Draw(_pixel, new Rectangle(x, y + 12, 14, 2), new Color(150, 140, 110));
+        _font.DrawString(sb, k, new Vector2(x + 4, y + 2), KeyInk, S);
+    }
+
+    // An item's icon, scaled by a whole number to fit `fit` pixels, centred on `c`.
+    private static void Icon(SpriteBatch sb, HudFrame f, WorldObjectType t, Point c, int fit)
+    {
+        if (f.Sprites == null || !f.Sprites.TryGetValue(t, out var tex)) return;
+        var info = GameData.Info(t);
+        Rectangle src = info.Footprint == "full" ? new Rectangle(0, 0, tex.Width, Math.Min(tex.Height, 20))
+            : info.Footprint == "pair" ? ItemSpriteLayout.VerticalPairGround : ItemSpriteLayout.IconFor(t);
+        int scale = Math.Max(1, fit / Math.Max(src.Width, src.Height));
+        var d = new Rectangle(c.X - src.Width * scale / 2, c.Y - src.Height * scale / 2, src.Width * scale, src.Height * scale);
+        sb.Draw(tex, d, src, Color.White);
     }
 }

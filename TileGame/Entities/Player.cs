@@ -78,7 +78,7 @@ public class Player : Creature, IActor
     {
         InvulnerableAfterHit = HitInvulnerability;
         _spawnPosition = startPosition;
-        Position = startPosition;
+        SnapPosition(startPosition);
         _sheet        = sheet;
         _liftingSheet = liftingSheet;
     }
@@ -111,6 +111,8 @@ public class Player : Creature, IActor
         Held = held is { } h ? new Stack(h) : null;
     }
 
+    public override bool IsBody => true;
+
     public Option Current => Options.Count == 0 ? null : Options[Choice % Options.Count];
 
     // Extra options that come from creatures rather than the world (talking to a villager).
@@ -119,6 +121,8 @@ public class Player : Creature, IActor
 
     // Recomputes what can be done at the faced tile, keeping the same choice selected while it
     // stays available.
+    private string _lastFirst;
+
     private void RefreshOptions(TileMap map, WorldObjectMap objects)
     {
         // Facing somewhere new starts the choice over at the first (most relevant) option.
@@ -126,6 +130,10 @@ public class Player : Creature, IActor
         if (faced != _lastFaced) { _lastFaced = faced; _lastLabel = null; }
         Options = Interactions.For(this, map, objects);
         if (CreatureOptions != null && Hitched == null) Options.InsertRange(0, CreatureOptions(this));
+        // Something new took the top spot (a villager stepped in front, a station became ready):
+        // show it, rather than keeping an older choice selected.
+        var first = Options.Count > 0 ? Options[0].Label : null;
+        if (first != _lastFirst) { _lastFirst = first; _lastLabel = null; }
         int keep = _lastLabel == null ? -1 : Options.FindIndex(o => o.Label == _lastLabel);
         Choice = keep >= 0 ? keep : 0;
         _lastLabel = Current?.Label;
@@ -265,6 +273,13 @@ public class Player : Creature, IActor
     }
 
     public void Heal(int amount) => HealBy(amount);
+
+    // Dev/sim: face `d` and try to start one step that way (no input, no turn delay).
+    public bool TryStepForTest(Direction d, TileMap map, WorldObjectMap objects)
+    {
+        _facing = d;
+        return TryStartStep(DirectionVectorFor(d), map, objects);
+    }
 
     public (int X, int Y) GetFacedTile()
     {

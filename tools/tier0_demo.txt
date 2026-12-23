@@ -1,0 +1,53 @@
+# The first steps of No Pockets, played straight from a fresh start (no demo setup).
+#   cd TileGame && NP_STYLE=blend NP_SCRIPT=../tools/tier0_demo.txt NP_RECORD=/tmp/tier0.mp4 dotnet run
+# Uses goto (shortest open path) and act (pick the named option, press E), so the route
+# survives small map changes.
+
+wait 1.2
+goto 3 4 E
+wait 0.6
+act PICK
+wait 1.0
+
+goto 5 5 E
+wait 1.2
+act COMBINE_CRUDE
+wait 1.2
+
+goto 14 4 E
+wait 0.6
+act CHOP 3
+wait 1.4
+
+goto 16 5 N
+wait 0.6
+act CHOP 2
+wait 1.2
+
+goto 17 6 S
+act DROP
+wait 0.6
+goto 16 5 N
+wait 0.6
+hold E 0.9
+wait 1.0
+
+goto 14 6 W
+wait 0.8
+act BUILD
+wait 2.6
+
+goto 7 5 S
+wait 0.4
+act PICK
+wait 0.8
+goto 12 17 E
+wait 1.0
+act COMBINE_STONE_HAMMER
+wait 1.2
+
+goto 14 13 E
+wait 0.6
+act BREAK 2
+wait 2.4
+end

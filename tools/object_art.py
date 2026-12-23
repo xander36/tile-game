@@ -236,7 +236,16 @@ def carry_poses(sheet, kind):
     # top, plus a soft shadow on the ground beside it, so carried and dropped read as one object.
     cell = character_art.tool_cell(kind, 'N', 13)
     gx, gy = character_art.TOOL_GRIP
-    icon = cell.crop((gx - 3, gy - 15, gx + 5, gy + 1))       # 8x16: blade, shaft, lashing, butt
+    upright = cell.crop((gx - 3, gy - 15, gx + 5, gy + 1))    # 8x16: blade, shaft, lashing, butt
+    # Lying on the ground, not stuck upright in it: shear so the head leans right and the butt
+    # left -- the same pixels as the carried tool, just laid down on a slant.
+    icon = Image.new('RGBA', upright.size)
+    for y in range(upright.height):
+        shift = round(2 - y * 4 / (upright.height - 1))
+        for x in range(upright.width):
+            px = upright.getpixel((x, y))
+            if px[3] and 0 <= x + shift < icon.width:
+                icon.putpixel((x + shift, y), px)
     shadow = Image.new('RGBA', icon.size)
     ip, sp = icon.load(), shadow.load()
     for y in range(icon.height):

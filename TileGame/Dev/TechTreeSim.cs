@@ -56,6 +56,13 @@ public static class TechTreeSim
             return false;
         }
         opt.Do();
+        // Multi-hit work: keep swinging until the job is done (one Do = one finished piece of work).
+        for (int i = 0; i < 10; i++)
+        {
+            var more = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == label && o.Need > 0 && o.Done > 0);
+            if (more == null) break;
+            more.Do();
+        }
         return true;
     }
 
@@ -105,7 +112,7 @@ public static class TechTreeSim
         Face(x, y);
         _a.Held = null;
         for (int i = 0; i < 12 && Interactions.CurrentRecipe(_o.GetAll(x, y)[0])?.Name != name; i++)
-            Do(Labels().First(l => l.StartsWith("PLAN ")));
+            Do(Labels().First(l => l.StartsWith("SWITCH TO ")));
         Check(Interactions.CurrentRecipe(_o.GetAll(x, y)[0])?.Name == name, $"station plan set to {name}");
     }
 
@@ -320,6 +327,33 @@ public static class TechTreeSim
         Check(shed.CountOf(WorldObjectType.BoardStack) >= 6 && CountArea(20, 1, 36, 3, WorldObjectType.BoardStack) == 0,
             $"hauler carries the boards into the storage shed ({shed.CountOf(WorldObjectType.BoardStack)})");
         Check(shed.CountOf(WorldObjectType.BoardStack) <= 24, "a shed bay holds at most 24 of one material");
+
+        Console.WriteLine("-- Feel");
+        ClearAround(5, Y); _o.TryPlace(5, Y, new WorldObject(WorldObjectType.Tree, isNatural: true));
+        Give(WorldObjectType.CrudeAxe); Face(5, Y);
+        var chop = Interactions.For(_a, _map, _o).First(o => o.Label == "CHOP");
+        Check(chop.Need == 3 && chop.Done == 0, "a tree takes 3 swings");
+        chop.Do();
+        Check(At(5, Y, WorldObjectType.Tree) is { Hits: 1, Shake: > 0 }, "one swing: the tree shakes, still standing");
+        Interactions.For(_a, _map, _o).First(o => o.Label == "CHOP").Do();
+        Interactions.For(_a, _map, _o).First(o => o.Label == "CHOP").Do();
+        Check(At(5, Y, WorldObjectType.Stump) != null && At(6, Y, WorldObjectType.Log) != null, "third swing fells it, and the log falls away from you");
+        Check(At(6, Y, WorldObjectType.Log).Hop > 0, "the log hops into place");
+
+        Console.WriteLine("-- Bodies collide");
+        ClearArea(3, 18, 12, 18);
+        var walker = new Player(new Microsoft.Xna.Framework.Vector2(4 * 16, 18 * 16), null, null);
+        var blocker = new Villager(new Microsoft.Xna.Framework.Vector2(5 * 16, 18 * 16), null, null);
+        var oldBodies = Entity.Bodies; var oldOcc = Interactions.Occupied;
+        Entity.Bodies = () => new Entity[] { walker, blocker };
+        Interactions.Occupied = (x, y) => Entity.BodyAt(x, y);
+        Check(!walker.TryStepForTest(Direction.East, _map, _o), "the player can't walk into a villager");
+        Check(walker.TryStepForTest(Direction.West, _map, _o), "but can walk away");
+        _a.X = 6; _a.Y = 18; _a.Facing = Direction.West; Give(WorldObjectType.Log);
+        Check(!Labels().Contains("DROP"), "nothing solid can be dropped on a villager");
+        Give(WorldObjectType.Flint);
+        Check(!Labels().Contains("DROP"), "nor anything small, where feet would hide it");
+        Entity.Bodies = oldBodies; Interactions.Occupied = oldOcc;
 
         Console.WriteLine($"== {_pass} passed, {_fail} failed");
         return _fail;

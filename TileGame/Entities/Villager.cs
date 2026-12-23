@@ -27,6 +27,7 @@ public class Villager : Player
     private string _want;
     private float _beat;          // a short pause before each action, so you can see it happen
     private float _rethink;
+    private float _blocked;
 
     public Villager(Vector2 start, Texture2D sheet, Texture2D lifting) : base(start, sheet, lifting)
     {
@@ -90,7 +91,7 @@ public class Villager : Player
             var dir = t.X > Tile.X ? Direction.East : t.X < Tile.X ? Direction.West : t.Y > Tile.Y ? Direction.South : Direction.North;
             if (Facing != dir) { Walk(dir, map, dt, objects); return; }
             // Work takes time: felling and splitting are slow, picking up and handing over quick.
-            if ((_beat += dt) < (_want == "CHOP" ? 4f : 0.45f)) return;
+            if ((_beat += dt) < (_want == "CHOP" ? 1.3f : 0.45f)) return;
             _beat = 0;
             var opt = Interactions.For(this, map, objects).FirstOrDefault(o => o.Label.StartsWith(_want));
             opt?.Do();
@@ -103,6 +104,14 @@ public class Villager : Player
         if (next == Tile) { _path.RemoveAt(0); if (_path.Count == 0) return; next = _path[0]; }
         var step = next.X > Tile.X ? Direction.East : next.X < Tile.X ? Direction.West : next.Y > Tile.Y ? Direction.South : Direction.North;
         if (map.IsSolid(next.X, next.Y) || objects.IsSolid(next.X, next.Y)) { _path = null; _target = null; return; }
+        // Someone in the way: wait a moment, then look for a way round.
+        if (BodyAt(next.X, next.Y, this))
+        {
+            if ((_blocked += dt) > 0.6f) { _blocked = 0; _target = null; _path = null; }
+            Walk(null, map, dt, objects);
+            return;
+        }
+        _blocked = 0;
         Walk(step, map, dt, objects);
     }
 
@@ -167,7 +176,7 @@ public class Villager : Player
                     for (var p = c; p != start; p = prev[p]) _path.Insert(0, p);
                     return true;
                 }
-                if (map.IsSolid(n.X, n.Y) || objects.IsSolid(n.X, n.Y)) continue;
+                if (map.IsSolid(n.X, n.Y) || objects.IsSolid(n.X, n.Y) || BodyAt(n.X, n.Y, this)) continue;
                 prev[n] = c;
                 q.Enqueue(n);
             }

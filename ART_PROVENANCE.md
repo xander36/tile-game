@@ -100,6 +100,8 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/blend/stone_hammer.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/sickle.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/hoe.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/wild_grain.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/grain_stubble.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
 
 ## Kept out of the repo (in gitignored `ref/`)
 
