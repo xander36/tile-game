@@ -1,5 +1,5 @@
 # Tiers 2-4 running together in the demo settlement.
-#   cd TileGame && NP_DEMO=village NP_WARP=29,18 NP_STYLE=blend NP_SCRIPT=../tools/industry_demo.txt NP_RECORD=/tmp/industry.mp4 dotnet run
+#   cd TileGame && NP_DEMO=village NP_WARP=29,18 NP_SCRIPT=../tools/industry_demo.txt NP_RECORD=/tmp/industry.mp4 dotnet run
 
 caption A STEAM ENGINE BY THE STREAM: COLD
 face W

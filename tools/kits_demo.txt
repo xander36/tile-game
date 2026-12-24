@@ -1,5 +1,5 @@
 # Big structures stand on 2x1 or 2x2 tiles; to move one, pack it into a one-tile kit.
-#   cd TileGame && NP_DEMO=village NP_WARP=27,15 NP_STYLE=blend NP_SCRIPT=../tools/kits_demo.txt NP_RECORD=/tmp/kits.mp4 dotnet run
+#   cd TileGame && NP_DEMO=village NP_WARP=27,15 NP_SCRIPT=../tools/kits_demo.txt NP_RECORD=/tmp/kits.mp4 dotnet run
 
 caption BIG THINGS STAND ON 2x1 OR 2x2 TILES
 face W

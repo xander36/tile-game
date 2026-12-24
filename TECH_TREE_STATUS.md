@@ -46,7 +46,7 @@ E acts. Q picks the next choice when several things are possible. HOLD options n
 until the bar fills (twist rope, eat, lift a station or boards, hitch a cart, build from a kit,
 PACK UP a building). Heavy work takes
 swings: a tree 3, a log 2, a boulder or vein 2 (pips on the prompt fill per swing). F1 shows the
-dev line (style, paint brush).
+dev line (world seed, paint brush).
 
 ## Screen
 
@@ -193,6 +193,6 @@ time per part of the update when a script ends.
 - Tier 5 (generators, power lines, drones): the doc's own advice is to decide the ceiling first.
 - "Assign route" UI: minecarts take the only line they're on.
 - Specialists that improve with time; thirst/hunger (food only heals for now).
-- New things have blend art only; ARC style borrows it. Machines are weathered like the rest of
-  the world (soot, grime, rust runs, coursed stone: `grime`, `soot`, `rust_streaks`, `masonry` in
+- One art style since 2026-12-24 (the gritty "blend" art; the flat ARC style and F2 are gone).
+  Machines are weathered like the rest of the world (soot, grime, rust runs, coursed stone: `grime`, `soot`, `rust_streaks`, `masonry` in
   `tools/tech_art.py`).

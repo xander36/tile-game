@@ -1,5 +1,5 @@
 # The first steps of No Pockets, played straight from a fresh start (no demo setup).
-#   cd TileGame && NP_STYLE=blend NP_SCRIPT=../tools/tier0_demo.txt NP_RECORD=/tmp/tier0.mp4 dotnet run
+#   cd TileGame && NP_SCRIPT=../tools/tier0_demo.txt NP_RECORD=/tmp/tier0.mp4 dotnet run
 # Uses goto (shortest open path) and act (pick the named option, press E), so the route
 # survives small map changes.
 

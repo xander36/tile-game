@@ -86,7 +86,7 @@ top-down worlds fit together and checks new art. Its rules come across as data a
   `p` path, `s` sand, `c` stone, `w` water. Lower-priority materials run under higher ones where they
   meet. Dev painting: keys 1-4 pick a material, left mouse paints, right mouse erases.
 - **Checks:** `python3 tools/quarter_art.py --check` verifies every quarter piece against drawing
-  whole random grids directly. A screenshot mode (`NP_SHOT=out.png`, `NP_STYLE`, `NP_WARP=x,y`,
+  whole random grids directly. A screenshot mode (`NP_SHOT=out.png`, `NP_WARP=x,y`,
   `NP_SHOT_FRAMES`, run under `xvfb-run`) lets the game's own output be compared with the generator:
   0 mismatched pixels on 2026-12-22.
 - **This repo only ever holds original art.** Every image is listed in `ART_PROVENANCE.md`, and the

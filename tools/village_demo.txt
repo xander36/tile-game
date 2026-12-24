@@ -1,5 +1,5 @@
 # The later tech tree running together (see TileGame/Dev/DemoVillage.cs for the setup).
-#   cd TileGame && NP_STYLE=blend NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt NP_RECORD=/tmp/village.mp4 dotnet run
+#   cd TileGame && NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt NP_RECORD=/tmp/village.mp4 dotnet run
 # The player starts at (7,23), holding copper ore, next to a minecart at the quarry end of a rail.
 
 caption TECH TREE DEMO SETUP: A SMALL SETTLEMENT

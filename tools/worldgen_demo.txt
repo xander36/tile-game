@@ -1,5 +1,5 @@
 # A generated world (seed 1): tool carry and swing, the beast, and the gates between the zones.
-#   cd TileGame && NP_WORLD=gen NP_SEED=1 NP_STYLE=blend NP_SCRIPT=../tools/worldgen_demo.txt NP_RECORD=/tmp/worldgen.mp4 dotnet run
+#   cd TileGame && NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt NP_RECORD=/tmp/worldgen.mp4 dotnet run
 # Coordinates are seed 1's (World/WorldGen.cs is deterministic per seed).
 
 wait 1.0

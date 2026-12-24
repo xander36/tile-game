@@ -13,7 +13,7 @@ namespace TileGame.Dev;
 // before it has played out, from the world as it then is, so felled logs landing where they land
 // and villagers walking about don't throw it.
 //
-//   cd TileGame && NP_STYLE=blend NP_SCRIPT=scratch NP_RECORD=/tmp/scratch.mp4 NP_RECORD_EVERY=3 dotnet run
+//   cd TileGame && NP_SCRIPT=scratch NP_RECORD=/tmp/scratch.mp4 NP_RECORD_EVERY=3 dotnet run
 //
 // Layout (the meadow between the grass patch and the woods, either side of the old path):
 //   table (14,14), loom where the table puts it, huts north of the path at (17,14) and (20,14)

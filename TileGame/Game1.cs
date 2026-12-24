@@ -14,9 +14,7 @@ namespace TileGame;
 
 public enum Scene { Dungeon, Overworld }
 
-// The two art directions being compared: Alexander's flat ARCRPG look, and ARCRPG blended with
-// GBA-era rendering (shading ramps, soft outlines). F2 switches between them in game.
-public enum ArtStyle { Arc, Blend }
+// One art style: Alexander's ARCRPG look, weathered and shaded (the "blend" art drawn by tools/*_art.py).
 
 public class SceneState
 {
@@ -62,15 +60,15 @@ public class Game1 : Game
     private Texture2D _heartEmptySheet;
     private IReadOnlyDictionary<WorldObjectType, Texture2D> _worldObjectSprites;
 
-    private readonly Dictionary<ArtStyle, Texture2D[]> _terrainSheets = new();
-    private readonly Dictionary<ArtStyle, Texture2D> _groundSheets = new();
-    // Per-style object art. _objectSprites[style] is the full set for that style (blend overrides
-    // the originals); _styleVariants holds types drawn from several textures, picked per cell so
-    // a grove mixes them, and the choice never changes.
-    private readonly Dictionary<ArtStyle, IReadOnlyDictionary<WorldObjectType, Texture2D>> _objectSprites = new();
-    private readonly Dictionary<ArtStyle, Dictionary<WorldObjectType, Texture2D[]>> _styleVariants = new();
-    private readonly Dictionary<ArtStyle, Texture2D> _dungeonSheets = new();
-    private readonly Dictionary<ArtStyle, CharacterLook> _looks = new();
+    // The game's one art style (the gritty "blend" set). _objectSprites is the full object set (the
+    // drawn art, with the original sprites only where there's none); _styleVariants holds types drawn
+    // from several textures, picked per cell so a grove mixes them, and the choice never changes.
+    private Texture2D[] _terrainSheets;
+    private Texture2D _groundSheet;
+    private IReadOnlyDictionary<WorldObjectType, Texture2D> _objectSprites;
+    private Dictionary<WorldObjectType, Texture2D[]> _styleVariants;
+    private Texture2D _blendDungeonSheet;
+    private CharacterLook _look;
     private CharacterLook _villagerLook;
 
     // NP_POSES=path draws the player in every carry case, facing and walk frame, saves the sheet
@@ -85,7 +83,6 @@ public class Game1 : Game
     private readonly string _worldMapPath = Environment.GetEnvironmentVariable("NP_WORLDMAP");
     private int ViewW => _worldMapPath != null ? 4096 : WindowW / (int)Scale;
     private int ViewH => _worldMapPath != null ? 4096 : WindowH / (int)Scale;
-    private ArtStyle _style = Environment.GetEnvironmentVariable("NP_STYLE") == "blend" ? ArtStyle.Blend : ArtStyle.Arc;
     private int _paintMaterial = 1;   // index into QuarterTerrain.Materials + 1; keys 1-4 pick it
     private double _time;
 
@@ -164,15 +161,10 @@ public class Game1 : Game
             [WorldObjectType.Table]      = Content.Load<Texture2D>("objects/table"),
             [WorldObjectType.Boulder]    = Content.Load<Texture2D>("objects/boulder"),
         };
-        foreach (var style in new[] { ArtStyle.Arc, ArtStyle.Blend })
-        {
-            var dir = style == ArtStyle.Arc ? "terrain/arc/" : "terrain/blend/";
-            _terrainSheets[style] = Array.ConvertAll(QuarterTerrain.Materials, m => Content.Load<Texture2D>(dir + m.Name.ToLowerInvariant()));
-            _groundSheets[style] = Content.Load<Texture2D>(dir + "overworld_tiles");   // ARC = the original sheet plus the rock cells
-        }
+        _terrainSheets = Array.ConvertAll(QuarterTerrain.Materials, m => Content.Load<Texture2D>("terrain/blend/" + m.Name.ToLowerInvariant()));
+        _groundSheet = Content.Load<Texture2D>("terrain/blend/overworld_tiles");
 
         // Blend art exists for every type that has a drawn sprite (tools/object_art.py, tech_art.py).
-        // ARC keeps Alexander's originals where there are any and borrows the blend art for the rest.
         var blend = new Dictionary<WorldObjectType, Texture2D>(_worldObjectSprites);
         foreach (var type in Enum.GetValues<WorldObjectType>())
         {
@@ -180,22 +172,17 @@ public class Game1 : Game
             if (System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, Content.RootDirectory, file + ".xnb")))
                 blend[type] = Content.Load<Texture2D>(file);
         }
-        _objectSprites[ArtStyle.Blend] = blend;
+        _objectSprites = blend;
         _doorFit = Content.Load<Texture2D>("objects/blend/door_fit");
         _windowFit = Content.Load<Texture2D>("objects/blend/window_fit");
-        var arc = new Dictionary<WorldObjectType, Texture2D>(blend);
-        foreach (var (t, tex) in _worldObjectSprites) arc[t] = tex;
-        _objectSprites[ArtStyle.Arc] = arc;
-        _styleVariants[ArtStyle.Arc] = new();
-        _styleVariants[ArtStyle.Blend] = new()
+        _styleVariants = new()
         {
             [WorldObjectType.Tree] = new[] { 0, 1, 2, 3 }.Select(i => Content.Load<Texture2D>($"objects/blend/tree_{i}")).ToArray(),
         };
-        _looks[ArtStyle.Arc] = new CharacterLook { Body = _playerSheet, Lifting = _playerLiftingSheet };
-        // Blend: Alexander's ARCRPG sheets, textured by tools/arc_texture.py. NP_CHAR=rig swaps in
+        // Alexander's ARCRPG sheets, textured by tools/arc_texture.py. NP_CHAR=rig swaps in
         // the 16x24 rig character (tools/character_art.py) with its hold poses instead.
         bool rig = Environment.GetEnvironmentVariable("NP_CHAR") == "rig";
-        _looks[ArtStyle.Blend] = new CharacterLook
+        _look = new CharacterLook
         {
             Body = Content.Load<Texture2D>("characters/blend/arc_body"),
             Lifting = Content.Load<Texture2D>("characters/blend/arc_lifting"),
@@ -217,10 +204,9 @@ public class Game1 : Game
         {
             Body = Content.Load<Texture2D>("characters/blend/villager_body"),
             Lifting = Content.Load<Texture2D>("characters/blend/villager_lifting"),
-            Carried = _looks[ArtStyle.Blend].Carried,
+            Carried = _look.Carried,
         };
-        _dungeonSheets[ArtStyle.Arc] = _dungeonSheet;
-        _dungeonSheets[ArtStyle.Blend] = Content.Load<Texture2D>("terrain/blend/dungeon_tiles");
+        _blendDungeonSheet = Content.Load<Texture2D>("terrain/blend/dungeon_tiles");
 
         _hud = new Hud(GraphicsDevice, _heartFullSheet, _heartEmptySheet, _fontSheet);
 
@@ -509,8 +495,6 @@ public class Game1 : Game
 
             if (_input.JustPressed(Keys.F1)) _devInfo = !_devInfo;
             if (_input.JustPressed(Keys.F5) && _worldSeed != null) NewWorld(_worldSeed.Value + 1);
-            if (_input.JustPressed(Keys.F2))
-                _style = _style == ArtStyle.Arc ? ArtStyle.Blend : ArtStyle.Arc;
             UpdateTerrainPainting(scene);
 
             if (_input.JustPressed(Keys.Tab))
@@ -597,7 +581,7 @@ public class Game1 : Game
 
     protected override void Draw(GameTime gameTime)
     {
-        _player.Look = _looks[_style];
+        _player.Look = _look;
         if (_worldMapPath != null)
         {
             SaveWorldMap(_worldMapPath);
@@ -619,11 +603,11 @@ public class Game1 : Game
             samplerState: SamplerState.PointClamp,
             transformMatrix: _camera.GetTransform(Scale));
 
-        var groundSheet = _currentScene == Scene.Overworld ? _groundSheets[_style] : _dungeonSheets[_style];
+        var groundSheet = _currentScene == Scene.Overworld ? _groundSheet : _blendDungeonSheet;
         scene.Map.Draw(_spriteBatch, groundSheet, _camera.Position, ViewW, ViewH,
-            _terrainSheets[_style], _time, _hud.Pixel);
-        scene.Objects.DrawFloor(_spriteBatch, _objectSprites[_style], _camera.Position, ViewW, ViewH, (float)_time);
-        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], _camera.Position, ViewW, ViewH);
+            _terrainSheets, _time, _hud.Pixel);
+        scene.Objects.DrawFloor(_spriteBatch, _objectSprites, _camera.Position, ViewW, ViewH, (float)_time);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites, _camera.Position, ViewW, ViewH);
 
         DrawBuildGhost(scene);
         DrawYSorted(scene);
@@ -634,7 +618,7 @@ public class Game1 : Game
 
         // Screen-space UI (no transform)
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-        var sprites = _objectSprites[_style];
+        var sprites = _objectSprites;
         Vector2 ToScreen(Vector2 world) => (world - _camera.Position) * Scale;
         var frame = new HudFrame
         {
@@ -646,7 +630,7 @@ public class Game1 : Game
             Caption = _script?.Caption,
             Hint = _player.Current == null ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
             Dead = _player.IsDead, DeathAlpha = Math.Min(1f, _deathTimer / 0.3f),
-            DevLine = _devInfo ? (_worldSeed is { } sd ? $"WORLD {sd}  F5 NEW  " : "") + $"F2 STYLE {(_style == ArtStyle.Arc ? "ARC" : "BLEND")}  1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
+            DevLine = _devInfo ? (_worldSeed is { } sd ? $"WORLD {sd}  F5 NEW  " : "") + $"1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
         };
         // Tags only for villagers near you, so a busy village doesn't bury the screen in labels.
         foreach (var v in scene.Villagers)
@@ -689,9 +673,9 @@ public class Game1 : Game
         GraphicsDevice.SetRenderTarget(rt);
         GraphicsDevice.Clear(Color.Black);
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-        scene.Map.Draw(_spriteBatch, _groundSheets[_style], Vector2.Zero, ViewW, ViewH, _terrainSheets[_style], 0, _hud.Pixel);
-        scene.Objects.DrawFloor(_spriteBatch, _objectSprites[_style], Vector2.Zero, ViewW, ViewH, 0f);
-        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites[_style], Vector2.Zero, ViewW, ViewH);
+        scene.Map.Draw(_spriteBatch, _groundSheet, Vector2.Zero, ViewW, ViewH, _terrainSheets, 0, _hud.Pixel);
+        scene.Objects.DrawFloor(_spriteBatch, _objectSprites, Vector2.Zero, ViewW, ViewH, 0f);
+        scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites, Vector2.Zero, ViewW, ViewH);
         var cur = _currentScene; _currentScene = Scene.Overworld;
         DrawYSorted(scene);
         _currentScene = cur;
@@ -723,7 +707,7 @@ public class Game1 : Game
                 int k = c % per;
                 _player.WarpTo(new Vector2(c * cw + 16, r * ch + 32));
                 _player.SetPreviewPose(facings[c / per], k < steps.Length ? steps[k] : 0, held[r], k < steps.Length ? -1 : k - steps.Length);
-                _player.Draw(_spriteBatch, _objectSprites[_style]);
+                _player.Draw(_spriteBatch, _objectSprites);
             }
         _spriteBatch.End();
         GraphicsDevice.SetRenderTarget(null);
@@ -776,7 +760,7 @@ public class Game1 : Game
         var r = Footprint(plan.X, plan.Y, plan.Type);
         bool ok = plan.Why == null;
         _spriteBatch.Draw(_hud.Pixel, r, (ok ? new Color(236, 196, 104) : new Color(200, 70, 50)) * 0.22f);
-        if (!ok || !_objectSprites[_style].TryGetValue(plan.Type, out var tex)) return;
+        if (!ok || !_objectSprites.TryGetValue(plan.Type, out var tex)) return;
         _spriteBatch.Draw(tex, new Rectangle(r.X + (r.Width - tex.Width) / 2, r.Bottom - tex.Height, tex.Width, tex.Height), Color.White * 0.45f);
     }
 
@@ -861,12 +845,12 @@ public class Game1 : Game
         foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, ViewW, ViewH))
         {
             Texture2D texture;
-            if (_styleVariants[_style].TryGetValue(obj.Type, out var variants))
+            if (_styleVariants.TryGetValue(obj.Type, out var variants))
             {
                 uint h = (uint)((int)(pos.X / TileMap.TileSize) * 73856093 ^ (int)(pos.Y / TileMap.TileSize) * 19349663);
                 texture = variants[(h ^ (h >> 13)) % (uint)variants.Length];
             }
-            else if (!_objectSprites[_style].TryGetValue(obj.Type, out texture)) continue;
+            else if (!_objectSprites.TryGetValue(obj.Type, out texture)) continue;
 
             // No sprite is ever scaled: draw at the texture's own size, bottom-anchored to the
             // tile's bottom edge. For a normal 16x16 sprite this is identical to filling the
@@ -883,7 +867,7 @@ public class Game1 : Game
             var destRect = new Rectangle(
                 (int)(pos.X + off.X) + (footW - texture.Width) / 2, (int)(pos.Y + off.Y) + TileMap.TileSize - texture.Height,
                 texture.Width, texture.Height);
-            var sprites = _objectSprites[_style];
+            var sprites = _objectSprites;
             // A canopy or stack drawn over the player turns see-through, so you're never lost behind it.
             bool veil = false;
             foreach (var b in bodies)
@@ -903,12 +887,12 @@ public class Game1 : Game
         }
 
         // A hitched cart trails on the tile the player last left, sliding along with them.
-        if (_player.Hitched is { } cart && _objectSprites[_style].TryGetValue(cart.Type, out var cartTex))
+        if (_player.Hitched is { } cart && _objectSprites.TryGetValue(cart.Type, out var cartTex))
         {
             var behind = _player.Position - Direction2(_player.Facing) * TileMap.TileSize;
             var rect = new Rectangle((int)behind.X, (int)behind.Y + TileMap.TileSize - cartTex.Height, cartTex.Width, cartTex.Height);
             var fx = _player.Facing == Direction.West ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
-            var sprites = _objectSprites[_style];
+            var sprites = _objectSprites;
             drawables.Add((behind.Y + TileMap.TileSize, () =>
             {
                 _spriteBatch.Draw(cartTex, rect, null, Color.White, 0f, Vector2.Zero, fx, 0f);
@@ -922,9 +906,9 @@ public class Game1 : Game
             drawables.Add((enemy.Position.Y + TileMap.TileSize, () => enemy.Draw(_spriteBatch)));
         }
 
-        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _objectSprites[_style])));
+        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _objectSprites)));
         foreach (var v in scene.Villagers)
-            drawables.Add((v.Position.Y + TileMap.TileSize, () => v.Draw(_spriteBatch, _objectSprites[_style])));
+            drawables.Add((v.Position.Y + TileMap.TileSize, () => v.Draw(_spriteBatch, _objectSprites)));
 
         drawables.Sort((a, b) => a.SortY.CompareTo(b.SortY));
         foreach (var (_, draw) in drawables) draw();

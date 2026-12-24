@@ -1,6 +1,6 @@
 # The whole early-game loop, as a replayable input script (see TileGame/Core/InputScript.cs).
 # Record it:
-#   cd TileGame && NP_STYLE=blend NP_SCRIPT=../tools/loop_demo.txt NP_RECORD=/tmp/loop.mp4 dotnet run
+#   cd TileGame && NP_SCRIPT=../tools/loop_demo.txt NP_RECORD=/tmp/loop.mp4 dotnet run
 # The player starts at (3,2) facing south.
 
 caption NO POCKETS: YOU CARRY ONE THING

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that the player and whatever he carries always touch: no gaps.
 
-    cd TileGame && NP_STYLE=blend NP_POSES=/tmp/poses.png dotnet run
+    cd TileGame && NP_POSES=/tmp/poses.png dotnet run
     python3 tools/check_poses.py /tmp/poses.png
 
 The game draws one cell per carry case x facing x walk frame (NP_POSES). In every cell, the solid
