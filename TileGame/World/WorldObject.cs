@@ -27,6 +27,7 @@ public class WorldObject
     public Microsoft.Xna.Framework.Point? Home;   // animals stay near where they were born
     public bool On;                      // engines: burning (power on); pipes: carrying water
     public float Shake;                  // seconds of hit-shake left
+    public byte Fit;                     // house walls: a door or a window half fitted (Houses.Door...)
     public float Hop;                    // seconds of spawn-hop left (arcs up while it slides in)
     public const float HopTime = 0.35f;
 

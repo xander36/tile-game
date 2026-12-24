@@ -5,7 +5,7 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (150 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, swings and falling, bodies, worldgen over 40 seeds; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (171 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
 Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
@@ -56,7 +56,7 @@ dev line (style, paint brush).
 - **Hand** slot, bottom left: the one thing you carry, or the cart you pull and its load.
 - **Panel**, bottom right, when facing a station or holder: plan n/m, what it makes, each
   ingredient with have/need, strike or power needs; shed and cart bays.
-- **Goal**, top left: 39 steps in five chapters, Scavenger to Industry, from a stick to a blast
+- **Goal**, top left: 40 steps in five chapters, Scavenger to Industry, from a stick to a blast
   furnace. Steps already done are skipped; a toast says when one is met.
 - **Feedback**: chips fly on each swing, the target shakes, new things hop out (a felled tree
   falls away from you) with a rising "+1 LOG". Station and shed contents stay in the panel, not
@@ -102,6 +102,34 @@ building: face any part of it, and belts, shafts, pipes and water count along an
 output comes out along its sides, onto a belt leading away if there is one. In `game.json`:
 `"size": [w, h]` and `"kit"` on the structure, `"builds"` on the kit.
 
+## Houses, a tile at a time
+
+`World/Houses.cs`. The workbench (from the table: 2 boards, rope) makes the pieces, four to a batch
+except doors and windows: wattle (2 sticks, clay) and thatch (3 fiber) to start, then plank walling
+and shingles (2 boards each), then stone blocks (2 stone, clay) and slates (2 stone). Hold a stack
+and E on open ground: BUILD WALL or BUILD ROOF, one piece off the stack. Hold E on a piece with
+empty hands (or holding more of the same) to TAKE it DOWN onto the stack. A door is fitted with
+FIT DOOR on a wall's bottom row, off the corners; a window needs two wall tiles side by side, off
+the corners. TAKE DOOR / TAKE WINDOW lift them off again first.
+
+Every piece picks how it's drawn from its neighbours, whatever its material:
+- roof: no roof above is the ridge (see-through above its cap), no roof below is the eave, between
+  is the slope; ends take edge pieces. Roofs side by side join when they're the same kind of row,
+  or when the roof above them already joined, so a wing built out in front keeps one roof whose eave
+  runs into it, while roofs of different heights that only touch meet as two roofs with their own
+  corners.
+- wall: left edge, right edge, middle (or a single post-to-post tile), upper storey or bottom row
+  on a footing; a wall right under a roof sits in the eave's shadow.
+A door or window that no longer fits after a change drops off onto the ground. No wall goes under a
+door, and nothing is built where it would wall you in.
+
+A group of pieces where every column runs roof over wall and there's a door on its bottom row is a
+house: a toast says so ("HOUSE 5x3: ROOM FOR 2"). It's a home like a hut, with room for a villager
+for every six tiles of it: a free house draws wanderers and takes recruits. A house someone lives in
+can't be taken down or built onto in a way that stops it being a house. Huts stay: a hut kit is
+still the quick early shelter. Art: `tools/house_art.py` (sheets of 4 columns: left, middle, right,
+single; roof rows ridge/slope/eave, wall rows upper/bottom; `--preview DIR` draws a sample street).
+
 ## Renewal
 
 Nothing the tree needs runs out for good. A mined-out vein regrows to what it was (150 s); tin
@@ -111,22 +139,25 @@ from a cliff face (stand below it, facing up). Rail, belt, pipe and shaft stacks
 
 Nothing walls the player in. A blocking output (a kiln, a cart, a log, a kit) never lands where it
 would cut the player off from ground they can reach, and a station's never leaves a station or
-holder with fewer than two open sides; trees, boulders and beasts never come back on such a tile
-either. Beasts move on out of passes and gaps (and out of any spot where they'd stand between the
+holder with fewer than two open sides (if there's no such room near, it goes further out, and only
+with nowhere else at all does it take a station's last side); a station put out (a workbench off
+the table) gets two open sides of its own the same way. Trees, boulders and beasts never come back
+where they'd cut the player off either. Beasts move on out of passes and gaps (and out of any spot where they'd stand between the
 player and some ground) and make their home on open ground. Villagers with nothing to do step out
 of passes and dead ends; push against one that stands in your way and after a moment they step
 aside, or the two of you squeeze past each other in a one-tile pass.
 
 ## Playtesting
 
-`NP_SCRIPT=play NP_SEED=n NP_FAST=1` runs `Dev/Playthrough.cs`: a bot that plays all 39 goals on
+`NP_SCRIPT=play NP_SEED=n NP_FAST=1` runs `Dev/Playthrough.cs`: a bot that plays all 40 goals on
 a generated world with the real controls, reading what to do from `game.json` (rules, station
 plans, kits) rather than a script, and prints each goal's game time. Like a player, it moves a
 wheel that got built in, runs a shaft on to find room, and chops, breaks or hunts its way through
 to a tool or vein that got cut off. `tools/playtest.sh [seeds]` runs seeds 1-12 (four at a time,
-about a minute and a half) and tabulates goals reached, time and where it got stuck. Seeds 1-24
-all reach the blast furnace and smelt. A full run is about 27-48 minutes of game time (kiln ~1
-min, forge ~7, steel ~21, blast furnace ~35).
+about a minute and a half) and tabulates goals reached, time and where it got stuck. Of seeds 1-24,
+23 reach every goal and 22 see the furnace smelt (seed 11 can stick when beasts stand in the pass
+to the coal and no axe is to hand; seed 13's engine can run dry at the very end). A full run is
+about 28-52 minutes of game time (kiln ~1 min, forge ~7, house ~11, steel ~22, blast furnace ~37).
 
 Digging into a failed run: `NP_TRACE_BLOCK=1` says what stands in the way when the bot can't reach
 something (with a local map, and the whole map with reachable ground marked when it goes round in
@@ -153,6 +184,9 @@ time per part of the update when a script ends.
   tannery, a farmer, a pack beast and a miner;
   `tools/kits_demo.txt` with `NP_DEMO=village NP_WARP=27,15` builds a wheel from its kit (red ghost
   away from water first) and packs up an empty hut and pitches it elsewhere.
+- `NP_DEMO=houses` is the village plus a street of houses built a tile at a time (thatch over
+  wattle; a two-storey shingle and plank house; an L-shaped slate and stone house with a wing),
+  a workbench, and the player holding thatch to build more.
 
 ## Not yet (deliberately)
 

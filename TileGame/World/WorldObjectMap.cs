@@ -35,6 +35,11 @@ public class WorldObjectMap
 
     public WorldObject Floor(int x, int y) => _floor.TryGetValue((x, y), out var f) ? f : null;
     public void SetFloor(int x, int y, WorldObject f) { if (f == null) _floor.Remove((x, y)); else _floor[(x, y)] = f; }
+
+    // Goes up whenever a house piece goes up or comes down (or a door or window is fitted: Touch),
+    // so the houses worked out from them (World/Houses.cs) are kept until something changes.
+    public int PartsVersion { get; private set; }
+    public void Touch() => PartsVersion++;
     public IEnumerable<(int X, int Y, WorldObject Obj)> AllFloor() { foreach (var ((x, y), f) in _floor) yield return (x, y, f); }
     public IEnumerable<(int X, int Y, WorldObject Obj)> AllObjects()
     {
@@ -116,6 +121,7 @@ public class WorldObjectMap
 
     public bool TryPlace(int x, int y, WorldObject obj)
     {
+        if (obj.Info.Part != null) PartsVersion++;
         if (obj.Info.IsBig)
         {
             if (!HasRoomFor(x, y, obj.Type)) return false;
@@ -139,6 +145,7 @@ public class WorldObjectMap
     // (x, y) may be any tile of a big structure: it comes off all of them.
     public bool Remove(int x, int y, WorldObject obj)
     {
+        if (obj.Info.Part != null) PartsVersion++;
         if (_anchor.TryGetValue(obj, out var a))
         {
             (x, y) = a;

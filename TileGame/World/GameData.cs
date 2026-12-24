@@ -34,6 +34,11 @@ public sealed class ObjectInfo
     public int W = 1, H = 1;
     public WorldObjectType? Kit, Builds;
     public string BuildVerb = "BUILD";
+    // House pieces (World/Houses.cs): a stack that Raises a wall or roof piece where it's laid; the
+    // piece's Part ("wall" or "roof") and the stack it goes back into (From); a door or window Fits
+    // onto a wall.
+    public WorldObjectType? Raises, From;
+    public string Part, Fits;
 
     public bool IsBig => W > 1 || H > 1;
     public bool IsFloor => Layer == "floor";
@@ -120,6 +125,9 @@ public static class GameData
             if (Str(v, "kit") is { } kt) i.Kit = Parse(kt);
             if (Str(v, "builds") is { } bd) i.Builds = Parse(bd);
             i.BuildVerb = Str(v, "build_verb") ?? i.BuildVerb;
+            if (Str(v, "raises") is { } rs) i.Raises = Parse(rs);
+            if (Str(v, "from") is { } fr) i.From = Parse(fr);
+            i.Part = Str(v, "part"); i.Fits = Str(v, "fits");
             if (v.TryGetProperty("tags", out var tg)) i.Tags = tg.EnumerateArray().Select(t => t.GetString()).ToArray();
             if (v.TryGetProperty("shies", out var sh)) i.Shies = sh.EnumerateArray().Select(t => t.GetString()).ToArray();
             if (v.TryGetProperty("regrow", out var rg))

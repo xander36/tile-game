@@ -107,6 +107,8 @@ public static class Interactions
         // Holding a kit: build its structure here, when the footprint fits.
         var plan = BuildSpot(a, map, objects);
         if (plan is { Why: null } fits) opts.Add(BuildOption(a, map, objects, fits));
+        // House pieces: build a wall or roof, take one down, fit a door or window.
+        Houses.Options(a, map, objects, tx, ty, opts);
 
         foreach (var o in items)
         {
@@ -656,15 +658,19 @@ public static class Interactions
             // holder beside where it lands: it goes further out rather than leave one of them with
             // fewer than two open sides to walk up to.
             bool fromStation = info.Blocking && objects.GetAll(tx, ty).Any(o => o.Info.Station != null || o.Info.Holder > 0);
-            bool Hems(int bx, int by) => Neighbours.Any(d =>
+            // ...and a station or holder put out (a workbench off the table) gets open sides of its own.
+            bool isStation = info.Station != null || info.Holder > 0;
+            int OpenSides(int bx, int by) => Neighbours.Count(e => !map.IsSolid(bx + e.Item1, by + e.Item2) && !objects.IsSolid(bx + e.Item1, by + e.Item2));
+            bool Hems(int bx, int by, int keep) => Neighbours.Any(d =>
             {
                 int sx = bx + d.Item1, sy = by + d.Item2;
                 if (!objects.GetAll(sx, sy).Any(o => !o.Info.IsBig && (o.Info.Station != null || o.Info.Holder > 0))) return false;
                 return Neighbours.Count(e => (sx + e.Item1, sy + e.Item2) != (bx, by)
-                    && !map.IsSolid(sx + e.Item1, sy + e.Item2) && !objects.IsSolid(sx + e.Item1, sy + e.Item2)) < 2;
+                    && !map.IsSolid(sx + e.Item1, sy + e.Item2) && !objects.IsSolid(sx + e.Item1, sy + e.Item2)) < keep;
             });
             // Passes: 0 a bare tile that hems nothing in, 1 any room that hems nothing in, 2 further
-            // out (up to six tiles) where it cuts nobody off, 3 anywhere at all. A finished thing is
+            // out (up to six tiles) where it takes no station's last open side and cuts nobody off,
+            // 3 anywhere at all. A finished thing is
             // never lost for want of room, and never walls the player in if there's any other way.
             var further = new List<(int, int)>();
             for (int r = 3; r <= 6; r++)
@@ -677,7 +683,8 @@ public static class Interactions
                 int nx = tx + dx, ny = ty + dy;
                 if (map.IsSolid(nx, ny) || Occupied(nx, ny)) continue;
                 if (dx == 0 && dy == 0 && info.Blocking) continue;
-                if (pass < 2 && fromStation && Hems(nx, ny)) continue;
+                if (pass < 2 && fromStation && (Hems(nx, ny, 2) || isStation && OpenSides(nx, ny) < 2)) continue;
+                if (pass == 2 && fromStation && (Hems(nx, ny, 1) || isStation && OpenSides(nx, ny) < 1)) continue;
                 if (pass < 3 && info.Blocking && CutsOff(map, objects, nx, ny)) continue;
                 if (pass == 0 && objects.GetAll(nx, ny).Count > 0) continue;
                 var w = new WorldObject(type, each) { Hop = WorldObject.HopTime };

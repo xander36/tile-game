@@ -111,6 +111,39 @@ public static class DemoVillage
         player.Held = new Stack(WorldObjectType.CopperOre);
     }
 
+    // NP_DEMO=houses: the village plus a street of houses built a tile at a time (World/Houses.cs)
+    // in the open north-west, a workbench, and the player holding thatch to build another.
+    public static void Street(SceneState scene, Player player)
+    {
+        var o = scene.Objects;
+        for (int y = 1; y <= 8; y++)
+            for (int x = 3; x <= 14; x++) { foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w); o.SetFloor(x, y, null); }
+        // rows top to bottom: R roof, W wall, D wall with a door, L/r a window's two halves
+        void House(int x0, int y0, WorldObjectType roof, WorldObjectType wall, params string[] rows)
+        {
+            for (int j = 0; j < rows.Length; j++)
+                for (int i = 0; i < rows[j].Length; i++)
+                {
+                    char c = rows[j][i];
+                    if (c == '.') continue;
+                    int x = x0 + i, y = y0 + j;
+                    foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w);
+                    o.SetFloor(x, y, null);
+                    o.TryPlace(x, y, new WorldObject(c == 'R' ? roof : wall)
+                    {
+                        Fit = c switch { 'D' => Houses.Door, 'L' => Houses.WinL, 'r' => Houses.WinR, _ => Houses.None },
+                    });
+                }
+            o.Touch();
+        }
+        House(3, 4, WorldObjectType.ThatchRoof, WorldObjectType.WattleWall, "RRR", "RRR", "WDW");
+        House(7, 1, WorldObjectType.ShingleRoof, WorldObjectType.PlankWall, "RRRRR", "RRRRR", "RRRRR", "WLrWW", "WLrDW");
+        House(21, 1, WorldObjectType.SlateRoof, WorldObjectType.StoneWall, "RRRRRR..", "RRRRRR..", "RRRRRRRR", "WDLrWRRR", ".....WDW");
+        o.TryPlace(13, 7, new WorldObject(WorldObjectType.Workbench));
+        player.WarpTo(new Vector2(6 * 16, 8 * 16));
+        player.Held = new Stack(WorldObjectType.Thatch, 8);
+    }
+
     private static void Recruit(Villager v, Point hut, Stack item, bool give)
     {
         v.Join(hut);

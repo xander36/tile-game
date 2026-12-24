@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Draws the house pieces for No Pockets (World/Houses.cs): wall and roof sheets that join up a tile
+at a time, the door and window fitted onto a wall, the workbench that makes them, and the stacks
+you carry. Every pixel is drawn here, in the grammar of tools/tech_art.py: light from the top left,
+short muted ramps, outlines in the object's own colour, weathered rather than clean.
+
+    python3 tools/house_art.py                 # writes TileGame/Content/objects/blend/*.png
+    python3 tools/house_art.py --preview DIR   # also writes an enlarged sample street
+
+Sheets the engine reads specially (columns: left edge, middle, right edge, single tile):
+  <material>_roof.png  64x48  rows ridge, slope, eave
+  <material>_wall.png  64x32  rows upper storey, bottom row
+  door_fit.png         16x16  over a bottom-row wall tile
+  window_fit.png       32x16  over two wall tiles side by side (left half, right half)
+Each piece's pattern repeats exactly every tile, so pieces join seamlessly side by side and stacked.
+"""
+import argparse
+import os
+import sys
+
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tree_art import Canvas, ground_shadow, hexc, noise, WOOD, BARK, CUT, LASHING  # noqa: E402
+from object_art import outline_shape, ROCK  # noqa: E402
+from tech_art import pal, tone, grime, IRON, LINEN, FIBER, DRESSED  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'TileGame', 'Content', 'objects', 'blend')
+T = 16
+LEFT, MID, RIGHT, SINGLE = range(4)
+
+STRAW = pal('2e2616', '4e4128', '6a5836', '857048', '9c8758', 'b09c6c')     # old thatch, greyed by weather
+SHINGLE = pal('261c16', '3e3028', '554236', '6b5644', '806a54')               # split oak gone silver-brown
+SLATE = pal('1e2228', '2e343c', '3e454e', '4f5761', '626a74', '788089')
+DAUB = pal('3a3024', '625440', '7c6c52', '948468', 'a89a7e')                 # clay daub, limewashed long ago
+FOOT = DRESSED                                                             # a footing of rough stone
+GLASSLESS = (hexc('16120e'), hexc('2a2219'), hexc('3e3226'))               # a dim room behind the opening
+
+
+def ramp(p, v):
+    r = p['ramp']
+    return r[max(0, min(len(r) - 1, int(v * len(r))))]
+
+
+# ------------------------------------------------------------------ roofs
+# A roof seen from the front and above: it slopes down toward you. Courses run across; the ridge
+# row is see-through above the ridge cap, the eave row ends in a dark lip with the wall below
+# starting in its shadow (the engine adds that strip). Edge columns get a verge: lit on the left,
+# in shadow on the right.
+
+def roof_fill(kind, x, y, row):
+    """The roof surface at tile pixel (x, y): repeats every 16 px both ways."""
+    if kind == 'thatch':
+        course = y // 4
+        k = y % 4
+        stalk = noise(x, course * 7 + row, 11)
+        v = 0.78 - 0.13 * k + 0.18 * (stalk - 0.5)
+        if k == 3 and noise(x, course, 13) > 0.25:
+            v = 0.12                                          # the shadow under each layer's ragged edge
+        if (x + course * 2) % 5 == 0 and k < 3:
+            v -= 0.12                                         # stalk lines down the slope
+        return ramp(STRAW, v)
+    if kind == 'shingle':
+        course = y // 4
+        k = y % 4
+        off = 2 * (course % 2)
+        sx = (x + off) % 4
+        piece = (x + off) // 4
+        v = 0.7 - 0.12 * k + 0.3 * (noise(piece, course + 5 * row, 21) - 0.5)
+        if k == 3:
+            v = 0.08                                          # the next course's shadow
+        elif sx == 3:
+            v = 0.15                                          # the gap between shingles
+        elif sx == 0 and k == 0:
+            v += 0.12
+        return ramp(SHINGLE, v)
+    # slate: thin, even, dark courses with the odd lighter or rust-stained slate
+    course = y // 4
+    k = y % 4
+    off = 2 * (course % 2)
+    sx = (x + off) % 4
+    piece = (x + off) // 4
+    n = noise(piece, course + 5 * row, 31)
+    v = 0.66 - 0.1 * k + 0.22 * (n - 0.5)
+    if k == 3:
+        v = 0.05
+    elif sx == 3:
+        v = 0.18
+    elif k == 0:
+        v += 0.1                                              # each slate's lit top edge
+    c = ramp(SLATE, v)
+    if n > 0.93 and k < 3:
+        c = tone(c, 1.15)
+    return c
+
+
+ROW_LIGHT = (1.06, 1.0, 0.93)         # ridge row, slope, eave: the roof darkens toward you
+
+
+def roof_piece(kind, col, row):
+    cv = Canvas(T, T)
+    p = {'thatch': STRAW, 'shingle': SHINGLE, 'slate': SLATE}[kind]
+    top = 4 if row == 0 else 0                                # ridge row: see-through above the cap
+    bottom = 13 if row == 2 else 16
+    left = col in (LEFT, SINGLE)
+    right = col in (RIGHT, SINGLE)
+    cells = set()
+    for y in range(top, bottom):
+        for x in range(T):
+            if row == 0 and y == top and ((left and x == 0) or (right and x == T - 1)):
+                continue                                      # rounded top corners
+            cells.add((x, y))
+    for (x, y) in cells:
+        cv.put(x, y, tone(roof_fill(kind, x, y, row), ROW_LIGHT[row]))
+    if row == 0:
+        for x in range(T):                                    # the ridge cap
+            if (x, top) in cells:
+                cv.put(x, top, p['ramp'][-2] if kind != 'thatch' else STRAW['ramp'][-1])
+            cv.put(x, top + 1, p['ramp'][-1] if kind != 'thatch' else STRAW['ramp'][3])
+            cv.put(x, top + 2, p['ramp'][1])
+            if kind == 'thatch' and x % 4 == 1:
+                cv.put(x, top + 1, LASHING[1])                # spars pinning the ridge
+    if row == 2:
+        for x in range(T):                                    # the eave's lip
+            if kind == 'thatch':
+                # the cut edge of the thatch: a thick ragged fringe, stalk ends catching the light
+                for y in range(bottom - 1, T):
+                    c = STRAW['ramp'][2] if y == bottom - 1 else STRAW['ramp'][1] if y < T - 1 else STRAW['outline']
+                    if y == bottom and noise(x, 3, 41) > 0.6:
+                        c = STRAW['ramp'][3]
+                    if y == T - 2 and noise(x, 4, 41) > 0.55:
+                        c = STRAW['outline']
+                    cv.put(x, y, c)
+            else:
+                cv.put(x, bottom - 1, tone(p['ramp'][-1], 0.95))      # the last course's edge
+                cv.put(x, bottom, p['ramp'][1])                       # the fascia board under it
+                cv.put(x, bottom + 1, p['ramp'][0])
+                cv.put(x, T - 1, p['outline'])
+    for y in range(top, T):                                   # the verges
+        if left and cv.get(0, y)[3]:
+            cv.put(0, y, p['outline']); cv.put(1, y, p['ramp'][-1] if y % 3 else p['ramp'][-2])
+        if right and cv.get(T - 1, y)[3]:
+            cv.put(T - 1, y, p['outline']); cv.put(T - 2, y, p['ramp'][0])
+    if row == 0:
+        for x in range(T):
+            if cv.get(x, top)[3]:
+                cv.put(x, top - 1, p['outline'])
+        if left:
+            cv.put(1, top, p['outline'])
+        if right:
+            cv.put(T - 2, top, p['outline'])
+    grime(cv, 7 + row * 3 + col, 0.12)
+    return cv
+
+
+def roof_sheet(kind):
+    sheet = Image.new('RGBA', (4 * T, 3 * T))
+    for row in range(3):
+        for col in range(4):
+            sheet.alpha_composite(roof_piece(kind, col, row).image(), (col * T, row * T))
+    return sheet
+
+
+# ------------------------------------------------------------------ walls
+# The front face of the house. The bottom row stands on a footing; corner posts (or quoins) finish
+# the edges, lit on the left. Upper storeys repeat the plain face.
+
+def wall_fill(kind, x, y, lower):
+    if kind == 'wattle':
+        v = 0.66 + 0.08 * (noise(x // 3, y // 2, 51) - 0.5) + 0.05 * (noise(x, y, 52) - 0.5)
+        c = ramp(DAUB, v)
+        # here and there the daub has fallen away and the woven hazel shows through
+        if noise(x // 4, y // 3, 53 + lower) > 0.9 and 1 < x % 8 < 6:
+            c = BARK['ramp'][2] if (x + y) % 3 else BARK['ramp'][0]
+        if x % 8 == 7:
+            c = BARK['ramp'][1]                               # a stud every half tile
+        return c
+    if kind == 'plank':
+        board = x // 4
+        bx = x % 4
+        v = 0.58 + 0.14 * (noise(board, lower, 61) - 0.5) + 0.06 * (noise(x, y, 62) - 0.5)
+        c = ramp(WOOD, v)
+        if bx == 3:
+            c = WOOD['ramp'][0]                               # the gap between boards
+        elif bx == 0:
+            c = tone(c, 1.12)
+        if noise(board, y // 5, 63) > 0.9 and bx in (1, 2):
+            c = WOOD['ramp'][0]                               # a knot
+        return c
+    # stone: coursed rubble, blocks 8 wide and 4 high, staggered by half
+    course = y // 4
+    k = y % 4
+    off = 4 * (course % 2)
+    sx = (x + off) % 8
+    block = (x + off) // 8
+    if k == 3 or sx == 7:
+        return ROCK['ramp'][0]
+    v = 0.55 + 0.3 * (noise(block, course, 71) - 0.5) + 0.06 * (noise(x, y, 72) - 0.5)
+    if k == 0 or sx == 0:
+        v += 0.1
+    return ramp(ROCK, v)
+
+
+def wall_piece(kind, col, lower):
+    cv = Canvas(T, T)
+    left = col in (LEFT, SINGLE)
+    right = col in (RIGHT, SINGLE)
+    for y in range(T):
+        for x in range(T):
+            cv.put(x, y, wall_fill(kind, x, y, lower))
+    if kind == 'wattle':
+        for x in range(T):                                    # the timber frame's rail
+            cv.put(x, 6, BARK['ramp'][2]); cv.put(x, 7, BARK['ramp'][0])
+    if lower:
+        foot_top = 13
+        for y in range(foot_top, T):
+            for x in range(T):
+                if kind == 'stone':
+                    c = ROCK['ramp'][1] if y == foot_top else ROCK['outline'] if y == T - 1 else ROCK['ramp'][0]
+                else:
+                    n = noise(x // 3, y, 81)
+                    c = FOOT['ramp'][3] if y == foot_top else FOOT['ramp'][1] if n > 0.4 else FOOT['ramp'][0]
+                    if (x + 1) % 5 == 0 and y > foot_top:
+                        c = FOOT['outline']
+                    if y == T - 1:
+                        c = FOOT['outline']
+                cv.put(x, y, c)
+        for y in range(9, foot_top):                          # splash-back: the bottom gets dirtier
+            for x in range(T):
+                cv.put(x, y, tone(cv.get(x, y), 0.9 - 0.03 * (y - 9)))
+    # edges: corner posts, or quoins on stone
+    def post(x, lit):
+        for y in range(T if not lower else 13):
+            if kind == 'stone':
+                q = (y // 4) % 2
+                c = DRESSED['ramp'][3 if lit else 1] if (q == 0) == (x < 8) else DRESSED['ramp'][2 if lit else 0]
+                if y % 4 == 3:
+                    c = DRESSED['ramp'][0]
+                cv.put(x, y, c); cv.put(x + (1 if x < 8 else -1), y, c if y % 4 != 3 else DRESSED['ramp'][0])
+            else:
+                cv.put(x, y, BARK['ramp'][3 if lit else 1])
+                cv.put(x + (1 if x < 8 else -1), y, BARK['ramp'][1 if lit else 0])
+    if left:
+        post(1, True)
+        for y in range(T):
+            cv.put(0, y, (ROCK if kind == 'stone' else BARK)['outline'])
+    if right:
+        post(T - 2, False)
+        for y in range(T):
+            cv.put(T - 1, y, (ROCK if kind == 'stone' else BARK)['outline'])
+    grime(cv, 91 + col + 4 * lower, 0.14)
+    return cv
+
+
+def wall_sheet(kind):
+    sheet = Image.new('RGBA', (4 * T, 2 * T))
+    for lower in range(2):
+        for col in range(4):
+            sheet.alpha_composite(wall_piece(kind, col, lower).image(), (col * T, lower * T))
+    return sheet
+
+
+# ------------------------------------------------------------------ fittings
+
+def door_fit():
+    """A plank door under a lintel, in the middle of a bottom-row wall tile, with a step."""
+    cv = Canvas(T, T)
+    x0, x1, y0 = 4, 11, 4
+    for x in range(x0 - 1, x1 + 2):                           # lintel
+        cv.put(x, y0 - 2, BARK['ramp'][3] if x < 8 else BARK['ramp'][2])
+        cv.put(x, y0 - 1, BARK['ramp'][0])
+    for y in range(y0, 15):
+        cv.put(x0 - 1, y, BARK['outline']); cv.put(x1 + 1, y, BARK['outline'])
+        for x in range(x0, x1 + 1):
+            board = (x - x0) // 2
+            c = WOOD['ramp'][2 + (board % 2 == 0)] if (x - x0) % 2 == 0 else WOOD['ramp'][1 + (board % 2 == 0)]
+            if y in (6, 12):
+                c = WOOD['ramp'][0]                           # ledges across the back
+            cv.put(x, y, tone(c, 1 - 0.015 * (y - y0)))
+    cv.put(x1 - 1, 9, IRON['ramp'][3]); cv.put(x1 - 1, 10, IRON['ramp'][1])   # latch
+    for x in range(x0 - 1, x1 + 2):
+        cv.put(x, 15, FOOT['ramp'][3] if x < 8 else FOOT['ramp'][2])          # the doorstep
+    return cv
+
+
+def window_fit():
+    """A small shuttered opening straddling two wall tiles: a dim room behind a cross of mullions,
+    shutters folded back, a sill under it."""
+    cv = Canvas(2 * T, T)
+    x0, x1, y0, y1 = 11, 20, 4, 10
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            c = GLASSLESS[0] if y > y0 + 2 else GLASSLESS[1]
+            if x in (x0, x0 + 1) and y < y0 + 3:
+                c = GLASSLESS[2]
+            cv.put(x, y, c)
+    for y in range(y0, y1 + 1):
+        cv.put(15, y, WOOD['ramp'][2]); cv.put(16, y, WOOD['ramp'][1])       # mullion
+    for x in range(x0, x1 + 1):
+        cv.put(x, 7, WOOD['ramp'][2])
+    for y in range(y0 - 1, y1 + 2):
+        cv.put(x0 - 1, y, WOOD['outline']); cv.put(x1 + 1, y, WOOD['outline'])
+    for x in range(x0 - 1, x1 + 2):
+        cv.put(x, y0 - 1, WOOD['ramp'][0])
+    for x in range(x0 - 2, x1 + 3):
+        cv.put(x, y1 + 1, WOOD['ramp'][3] if x < 16 else WOOD['ramp'][2])    # sill
+        cv.put(x, y1 + 2, WOOD['outline'])
+    for (sx, lit) in ((x0 - 4, True), (x1 + 2, False)):                       # shutters
+        for y in range(y0 - 1, y1 + 1):
+            for x in range(sx, sx + 3):
+                c = WOOD['ramp'][3 if lit else 1] if (x - sx) != 2 - (not lit) * 2 else WOOD['ramp'][1 if lit else 0]
+                if y in (y0 + 1, y1 - 1):
+                    c = WOOD['ramp'][0]
+                cv.put(x, y, c)
+            cv.put(sx - (0 if lit else -2), y, WOOD['outline']) if False else None
+        for y in range(y0 - 1, y1 + 1):
+            cv.put(sx if lit else sx + 2, y, WOOD['outline'])
+    return cv
+
+
+# ------------------------------------------------------------------ the workbench and the stacks
+
+def workbench():
+    """A heavy joiner's bench: thick top, splayed legs, a wooden vise at the right end, shavings."""
+    cv = Canvas(T, 18)
+    ground_shadow(cv, 8.5, 16.6, 8, 1.6)
+    for x in (2, 3, 12, 13):
+        for y in range(9, 17):
+            cv.put(x, y, WOOD['ramp'][2] if x in (2, 12) else WOOD['ramp'][0])
+    for x in range(3, 13):
+        cv.put(x, 13, WOOD['ramp'][1])                        # stretcher
+    top = {(x, y) for x in range(0, 16) for y in range(5, 10)}
+    for (x, y) in top:
+        c = WOOD['ramp'][4] if y == 5 else WOOD['ramp'][3] if y < 8 else WOOD['ramp'][1]
+        if y < 8 and noise(x, y, 101) > 0.8:
+            c = WOOD['ramp'][2]                               # scars and saw cuts
+        cv.put(x, y, c)
+    outline_shape(cv, top, WOOD)
+    vise = {(x, y) for x in range(11, 16) for y in range(3, 12)}
+    for (x, y) in vise:
+        cv.put(x, y, WOOD['ramp'][2] if x < 13 else WOOD['ramp'][1])
+    outline_shape(cv, vise, WOOD)
+    for x in range(9, 15):
+        cv.put(x, 4, IRON['ramp'][2])                         # the screw
+    cv.put(9, 3, IRON['ramp'][3]); cv.put(9, 5, IRON['ramp'][1])
+    for (x, y) in ((3, 16), (5, 17), (8, 16), (10, 17)):
+        cv.put(x, y, CUT[3])                                  # shavings
+    return cv
+
+
+def bundle(draw, w=14, h=10, seed=0):
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7, 1.5)
+    draw(cv)
+    return cv
+
+
+def wattle_stack():
+    """Two woven hurdles, one leaning on the other: stakes with hazel rods woven through."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    cells = {(x, y) for x in range(2, 15) for y in range(4, 15)}
+    for (x, y) in cells:
+        stake = (x - 2) % 4 == 0
+        rod = (y + ((x - 2) // 4) % 2) % 2 == 0
+        c = BARK['ramp'][3] if stake else BARK['ramp'][2] if rod else BARK['ramp'][0]
+        cv.put(x, y, c)
+    outline_shape(cv, cells, BARK)
+    for x in range(2, 15, 4):
+        cv.put(x, 3, BARK['ramp'][3])                         # stake tops poke out
+    for (x, y) in ((6, 9), (7, 9), (10, 11), (11, 11), (5, 12)):
+        cv.put(x, y, DAUB['ramp'][3])                         # a dab of clay on it
+    return cv
+
+
+def thatch_stack():
+    """Two bundles of straw tied at the waist, one on the other."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    for (y0, x0, seed) in ((9, 1, 1), (4, 2, 2)):
+        cells = {(x, y) for x in range(x0, x0 + 13) for y in range(y0, y0 + 5)
+                 if not ((x in (x0, x0 + 12)) and y in (y0, y0 + 4))}
+        for (x, y) in cells:
+            v = 0.75 - 0.12 * (y - y0) + 0.2 * (noise(x, y, seed) - 0.5)
+            cv.put(x, y, ramp(STRAW, v))
+        outline_shape(cv, cells, STRAW)
+        for y in range(y0, y0 + 5):
+            cv.put(x0 + 6, y, LASHING[1]); cv.put(x0 + 7, y, LASHING[0])
+    return cv
+
+
+def plank_stack():
+    """Wall planks nailed up into panels on two battens, two panels high."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    for (y0, dx) in ((9, 0), (4, 1)):
+        cells = {(x, y) for x in range(1 + dx, 15 + dx) for y in range(y0, y0 + 6)}
+        for (x, y) in cells:
+            c = WOOD['ramp'][3] if (x - dx) % 4 == 1 else WOOD['ramp'][2]
+            if (x - dx) % 4 == 0:
+                c = WOOD['ramp'][0]
+            if y == y0 + 1 or y == y0 + 4:
+                c = WOOD['ramp'][1]                           # battens across
+            cv.put(x, y, c)
+        outline_shape(cv, cells, WOOD)
+    return cv
+
+
+def shingle_stack():
+    """Split shingles in a tied heap."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    for i, y0 in enumerate((11, 9, 7, 5)):
+        x0 = 2 + (i % 2)
+        cells = {(x, y) for x in range(x0, x0 + 12) for y in range(y0, y0 + 3)}
+        for (x, y) in cells:
+            c = SHINGLE['ramp'][3 if y == y0 else 2 if (x - x0) % 4 else 1]
+            cv.put(x, y, c)
+        outline_shape(cv, cells, SHINGLE)
+    for y in range(5, 14):
+        cv.put(8, y, LASHING[1])
+    return cv
+
+
+def block_stack():
+    """Three dressed blocks: two side by side, one on top."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    for (x0, y0, seed) in ((1, 9, 1), (8, 9, 2), (4, 3, 3)):
+        top = {(x, y) for x in range(x0, x0 + 7) for y in range(y0, y0 + 2)}
+        face = {(x, y) for x in range(x0, x0 + 7) for y in range(y0 + 2, y0 + 6)}
+        for (x, y) in top:
+            cv.put(x, y, ROCK['ramp'][-1] if y == y0 else ROCK['ramp'][-2])
+        for (x, y) in face:
+            cv.put(x, y, ROCK['ramp'][2] if noise(x, y, seed) > 0.4 else ROCK['ramp'][1])
+        outline_shape(cv, top | face, ROCK)
+    return cv
+
+
+def slate_stack():
+    """Thin slates stacked flat, each a little off the one under it."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    for i in range(5):
+        y0 = 12 - i * 2
+        x0 = 2 + (1 if i % 2 else 0)
+        cells = {(x, y) for x in range(x0, x0 + 11) for y in range(y0, y0 + 2)}
+        for (x, y) in cells:
+            cv.put(x, y, SLATE['ramp'][4] if y == y0 else SLATE['ramp'][2])
+        outline_shape(cv, cells, SLATE)
+    return cv
+
+
+def door_item():
+    """A door leaning, ready to hang."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.8, 6, 1.4)
+    cells = {(x, y) for x in range(4, 12) for y in range(1, 15)}
+    for (x, y) in cells:
+        c = WOOD['ramp'][3] if (x - 4) % 2 == 0 else WOOD['ramp'][2]
+        if y in (4, 11):
+            c = WOOD['ramp'][1]
+        cv.put(x, y, c)
+    outline_shape(cv, cells, WOOD)
+    cv.put(10, 8, IRON['ramp'][3]); cv.put(10, 9, IRON['ramp'][1])
+    return cv
+
+
+def window_item():
+    """A window frame with its shutters closed over it."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7, 1.4)
+    cells = {(x, y) for x in range(2, 15) for y in range(4, 14)}
+    for (x, y) in cells:
+        c = WOOD['ramp'][3] if x < 8 else WOOD['ramp'][2]
+        if x in (8,):
+            c = WOOD['outline']
+        if y in (6, 11):
+            c = WOOD['ramp'][1]
+        cv.put(x, y, c)
+    outline_shape(cv, cells, WOOD)
+    cv.put(7, 9, IRON['ramp'][3]); cv.put(9, 9, IRON['ramp'][2])
+    return cv
+
+
+# ------------------------------------------------------------------ build
+
+def build():
+    imgs = {
+        'thatch_roof': roof_sheet('thatch'), 'shingle_roof': roof_sheet('shingle'), 'slate_roof': roof_sheet('slate'),
+        'wattle_wall': wall_sheet('wattle'), 'plank_wall': wall_sheet('plank'), 'stone_wall': wall_sheet('stone'),
+        'door_fit': door_fit().image(), 'window_fit': window_fit().image(),
+        'workbench': workbench().image(),
+        'wattle': wattle_stack().image(), 'thatch': thatch_stack().image(), 'plank_walling': plank_stack().image(),
+        'shingles': shingle_stack().image(), 'stone_blocks': block_stack().image(), 'slates': slate_stack().image(),
+        'door': door_item().image(), 'window': window_item().image(),
+    }
+    for name, im in imgs.items():
+        im.save(os.path.join(OUT, name + '.png'))
+    return imgs
+
+
+def street(imgs, plans):
+    """Lays out sample houses the way the engine picks pieces (a copy of Houses.Frame)."""
+    W, H = 40, 12
+    grass = (78, 96, 60, 255)
+    im = Image.new('RGBA', (W * T, H * T), grass)
+    cells = {}
+    for (ox, oy, rows, roof, wall) in plans:
+        for j, line in enumerate(rows):
+            for i, ch in enumerate(line):
+                if ch != '.':
+                    cells[(ox + i, oy + j)] = (ch, roof, wall)
+    kind = lambda x, y: ('R' if cells[(x, y)][0] == 'R' else 'W') if (x, y) in cells else ''
+
+    def roof_row(x, y):
+        return 2 if kind(x, y + 1) != 'R' else 0 if kind(x, y - 1) != 'R' else 1
+
+    def joins(x, y, dx):
+        return kind(x, y) == 'R' and kind(x + dx, y) == 'R' and (roof_row(x, y) == roof_row(x + dx, y) or joins(x, y - 1, dx))
+
+    def col(l, r):
+        return SINGLE if l and r else LEFT if l else RIGHT if r else MID
+    for (x, y), (ch, roof, wall) in sorted(cells.items(), key=lambda kv: kv[0][1]):
+        if ch == 'R':
+            c, r, sheet = col(not joins(x, y, -1), not joins(x, y, 1)), roof_row(x, y), imgs[roof + '_roof']
+        else:
+            c, r, sheet = col(kind(x - 1, y) != 'W', kind(x + 1, y) != 'W'), 0 if kind(x, y + 1) == 'W' else 1, imgs[wall + '_wall']
+        im.alpha_composite(sheet.crop((c * T, r * T, c * T + T, r * T + T)), (x * T, y * T))
+        if ch == 'W' and kind(x, y - 1) == 'R':
+            shade = Image.new('RGBA', (T, 2), (0, 0, 0, 77))
+            im.alpha_composite(shade, (x * T, y * T))
+        if ch == 'D':
+            im.alpha_composite(imgs['door_fit'], (x * T, y * T))
+        if ch == 'L':
+            im.alpha_composite(imgs['window_fit'], (x * T, y * T))
+    return im
+
+
+SAMPLES = [
+    (1, 2, ['RRR', 'RRR', 'WDW'], 'thatch', 'wattle'),
+    (6, 1, ['RRRRR', 'RRRRR', 'RRRRR', 'WLWWW', 'WWWDW'], 'shingle', 'plank'),
+    (13, 1, ['RRRRRR', 'RRRRRR', 'RRRRRR', 'WLWWLW', 'WWDWWW'], 'slate', 'stone'),
+    (21, 1, ['RRRR..', 'RRRR..', 'RRRRRR', 'WWWRRR', 'WDWWDW'], 'shingle', 'plank'),
+    (29, 3, ['RR...', 'RRRRR', 'WWRRR', 'WDWLW'], 'thatch', 'stone'),
+    (36, 4, ['R', 'W'], 'slate', 'wattle'),
+]
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--preview')
+    a = ap.parse_args()
+    imgs = build()
+    if a.preview:
+        os.makedirs(a.preview, exist_ok=True)
+        st = street(imgs, SAMPLES)
+        st.resize((st.width * 3, st.height * 3), Image.NEAREST).save(os.path.join(a.preview, 'houses.png'))
+        items = ['workbench', 'wattle', 'thatch', 'plank_walling', 'shingles', 'stone_blocks', 'slates', 'door', 'window']
+        sh = Image.new('RGBA', (len(items) * 20 + 4, 24), (78, 96, 60, 255))
+        for i, n in enumerate(items):
+            sh.alpha_composite(imgs[n], (4 + i * 20, 24 - imgs[n].height - 2))
+        sh.resize((sh.width * 6, sh.height * 6), Image.NEAREST).save(os.path.join(a.preview, 'house_items.png'))
+    print('wrote', ', '.join(sorted(imgs)))

@@ -81,6 +81,7 @@ public sealed class Playthrough : ScriptBot
         "RECRUIT A VILLAGER" => Recruit(),
         "PUT THEM TO WORK" => Employ(),
         "MOVE A BUILDING" => MoveBuilding(),
+        "BUILD A HOUSE" => BuildHouse(),
         "LAY A RAILWAY" => Railway(),
         "PIPE WATER" => PipeWater(),
         "LAY A BELT" => Lay(WorldObjectType.Belt, 3),
@@ -154,6 +155,9 @@ public sealed class Playthrough : ScriptBot
                 foreach (var l in Use(store, store == StationHolding(t) ? "TAKE" : "UNLOAD")) yield return l;
                 continue;
             }
+            // Making one would need what's being made right now (a bronze pick to mine the tin for
+            // the bronze): give up on it here, the caller has other ways.
+            if (Plans(t).Any() && !Rules(t).Any() && Plans(t).All(p => p.Rec.In.Any(i => _making.Contains(i.Type)))) yield break;
             // Not enough about: put down what's in hand (it'll be stacked back on) and make more.
             if (Held != null) foreach (var l in Drop()) yield return l;
             int before = Count(t);
@@ -191,7 +195,7 @@ public sealed class Playthrough : ScriptBot
     {
         if (!_making.Add(t))
         {
-            Warn($"needs itself to make {t}");
+            Warn($"needs itself to make {t}" + (Environment.GetEnvironmentVariable("NP_TRACE_BLOCK") == "1" ? $" (making {string.Join(" > ", _making)})" : ""));
             // Usually a tool lies cut off somewhere: cut a way through to it before giving up.
             if (!_rescuing)
             {
@@ -342,6 +346,7 @@ public sealed class Playthrough : ScriptBot
     private IEnumerable<string> HoldTool(string tag)
     {
         if (Held is { } h && GameData.Info(h).Has(tag)) yield break;
+        // The best one lying about (cut off, a way is cleared to it), else the plainest one made.
         var have = Tools(tag).FirstOrDefault(t => Loose(t) != null || Buried(t) != null);
         if (have != default && (Loose(have) != null || Buried(have) != null))
         {
@@ -543,7 +548,7 @@ public sealed class Playthrough : ScriptBot
 
     // The nearest anchor (bottom-left) where a w x h footprint is clear and can be faced from the
     // tile below it, nearest home first; `ok` adds the structure's own needs.
-    private Point? Site(int w, int h, Func<Point, Point, bool> ok)
+    private Point? Site(int w, int h, Func<Point, Point, bool> ok, bool strictOnly = false)
     {
         var reach = Reach();
         var found = new List<(Point A, int Score)>();
@@ -568,6 +573,7 @@ public sealed class Playthrough : ScriptBot
                 Console.Error.WriteLine($"   site {a}: reach {dd.Count} of {ground} (-{bl.Count}), home {dd.Contains(_home)} {_home}");
             }
         // None leaves every station a side: settle for one that at least walls nobody in.
+        if (strictOnly) return null;
         foreach (var (a, _) in found.OrderBy(f => f.Score).Take(60))
             if (KeepsAccess(Footprint(a, w, h).ToHashSet(), new Point(a.X, a.Y + 1), ground, false)) return a;
         return null;
@@ -763,6 +769,62 @@ public sealed class Playthrough : ScriptBot
         for (int i = 0; i < 6 && v.Job is not (Villager.Role.Worker or Villager.Role.Hauler); i++)
             foreach (var l in Use(v.Tile, "GIVE")) yield return l;
     }
+
+    // The smallest house: a row of thatch over a row of wattle, three wide, a door in the middle.
+    // Built a tile at a time on a 3x2 site that walls nothing in, roof first (from either side),
+    // then walls from below, then the door.
+    private IEnumerable<string> BuildHouse()
+    {
+        if (Houses.All(Obj).Count > 0) yield break;
+        // Everything made first (the workbench and what it puts out change the ground), then the site.
+        foreach (var (t, n) in new[] { (WorldObjectType.Thatch, 3), (WorldObjectType.Wattle, 3), (WorldObjectType.Door, 1) })
+            for (int g = 0; g < 4 && LooseCount(t) + (Held == t ? HeldCount : 0) < n; g++)
+            {
+                if (Held != null && Held != t) foreach (var l in Drop()) yield return l;
+                foreach (var l in Produce(t)) yield return l;
+                if (Held != null) foreach (var l in Drop()) yield return l;
+            }
+        // with open ground all along its front, where the door will be
+        var site = Site(3, 2, (a, _) => !_badHouseSites.Contains(a)
+            && Enumerable.Range(0, 3).All(i => Reach().ContainsKey(new Point(a.X + i, a.Y + 1)) && Free(new Point(a.X + i, a.Y + 1))), strictOnly: true);
+        if (site == null) { Warn("no site for a house"); yield break; }
+        var a = site.Value;
+        var roof = Enumerable.Range(0, 3).Select(i => new Point(a.X + i, a.Y - 1)).ToList();
+        var walls = Enumerable.Range(0, 3).Select(i => new Point(a.X + i, a.Y)).ToList();
+        foreach (var p in roof.Concat(walls)) _keep.Add(p);
+        try
+        {
+            foreach (var (tiles, stack, label) in new[] { (roof, WorldObjectType.Thatch, "BUILD ROOF"), (walls, WorldObjectType.Wattle, "BUILD WALL") })
+                foreach (var t in tiles)
+                {
+                    if (Houses.PieceAt(Obj, t.X, t.Y) != null) continue;
+                    foreach (var l in Hold(stack, 1)) yield return l;
+                    if (Held != stack) { Warn($"no {stack} for the house"); yield break; }
+                    _keep.Remove(t);
+                    foreach (var l in Use(t, label)) yield return l;
+                    _keep.Add(t);
+                    if (Houses.PieceAt(Obj, t.X, t.Y) != null) continue;
+                    // Say why, take down what went up, and leave this site for another try.
+                    var why = Interactions.For(_p, Map, Obj).FirstOrDefault(o => o.Label == label)?.Tag ?? "no such option";
+                    Warn($"couldn't {label} at {t}: {why}");
+                    _badHouseSites.Add(a);
+                    foreach (var b in roof.Concat(walls).Where(b => Houses.PieceAt(Obj, b.X, b.Y) != null).ToList())
+                    {
+                        if (Held != null && Held != GameData.Info(Houses.PieceAt(Obj, b.X, b.Y).Type).From) foreach (var l in Drop()) yield return l;
+                        foreach (var l in Use(b, "TAKE DOWN " + Houses.PieceAt(Obj, b.X, b.Y).Info.Part.ToUpperInvariant())) yield return l;
+                    }
+                    yield break;
+                }
+            foreach (var l in Hold(WorldObjectType.Door, 1)) yield return l;
+            foreach (var l in Use(walls[1], "FIT DOOR")) yield return l;
+            if (Houses.All(Obj).Count == 0) Warn("built a house but it isn't one");
+        }
+        finally { foreach (var p in roof.Concat(walls)) _keep.Remove(p); }
+        // The pieces themselves stand there now; nothing more to keep clear.
+        if (Held != null) foreach (var l in Drop()) yield return l;
+    }
+
+    private readonly HashSet<Point> _badHouseSites = new();
 
     private IEnumerable<string> MoveBuilding()
     {

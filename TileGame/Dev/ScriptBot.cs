@@ -246,9 +246,14 @@ public abstract class ScriptBot
         var reach = Reach();
         (Point, char)? best = null;
         int bestScore = int.MaxValue;
+        // A big structure can be faced from beside any of its tiles.
+        var tiles = Obj.GetAll(t.X, t.Y).FirstOrDefault(o => o.Info.IsBig) is { } big && Obj.AnchorOf(big) is { } an
+            ? WorldObjectMap.Tiles(an.X, an.Y, big.Type).Select(p => new Point(p.X, p.Y)).ToList() : new List<Point> { t };
+        foreach (var tile in tiles)
         foreach (var d in Dirs)
         {
-            var s = t - d;                         // stand there, facing d
+            var s = tile - d;                      // stand there, facing d
+            if (tiles.Contains(s)) continue;
             char dir = d.X > 0 ? 'E' : d.X < 0 ? 'W' : d.Y > 0 ? 'S' : 'N';
             char side = d.X > 0 ? 'W' : d.X < 0 ? 'E' : d.Y > 0 ? 'N' : 'S';
             if (from != null && side != from) continue;
@@ -257,7 +262,7 @@ public abstract class ScriptBot
             if (Entity.BodyAt(s.X, s.Y, _p) && s != Me) score += 500;     // someone stands there: they'll make way
             if (fall)
             {
-                var drop = t + d;
+                var drop = tile + d;
                 if (!Free(drop) || _keep.Contains(drop)) score += 1000;
             }
             if (score < bestScore) { bestScore = score; best = (s, dir); }

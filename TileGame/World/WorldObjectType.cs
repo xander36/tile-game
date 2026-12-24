@@ -27,4 +27,7 @@ public enum WorldObjectType
     ShedKit, WheelKit, SawmillKit, TanneryKit, EngineKit, FurnaceKit,
     // late tools (appended: the order above is never changed)
     SteelPick,
+    // houses built a tile at a time (World/Houses.cs): the workbench, what it makes, what's laid
+    Workbench, Wattle, Thatch, PlankWalling, Shingles, StoneBlocks, Slates, Door, Window,
+    WattleWall, ThatchRoof, PlankWall, ShingleRoof, StoneWall, SlateRoof,
 }

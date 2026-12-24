@@ -138,6 +138,23 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/blend/steel_axe.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/bronze_pick.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/steel_pick.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-23 |
+| `TileGame/Content/objects/blend/thatch_roof.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/shingle_roof.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/slate_roof.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/wattle_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/plank_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/stone_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/door_fit.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/window_fit.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/workbench.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/wattle.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/thatch.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/plank_walling.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/shingles.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/stone_blocks.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/slates.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/door.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/window.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
 
 ## Sounds (CC0, public domain)
 

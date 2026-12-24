@@ -56,6 +56,7 @@ public class Game1 : Game
     private Texture2D _ratSheet;
     private Texture2D _playerSheet;
     private Texture2D _playerLiftingSheet;
+    private Texture2D _doorFit, _windowFit;          // fitted onto a house wall (Houses.Door, WinL/WinR)
     private Texture2D _fontSheet;
     private Texture2D _heartFullSheet;
     private Texture2D _heartEmptySheet;
@@ -180,6 +181,8 @@ public class Game1 : Game
                 blend[type] = Content.Load<Texture2D>(file);
         }
         _objectSprites[ArtStyle.Blend] = blend;
+        _doorFit = Content.Load<Texture2D>("objects/blend/door_fit");
+        _windowFit = Content.Load<Texture2D>("objects/blend/window_fit");
         var arc = new Dictionary<WorldObjectType, Texture2D>(blend);
         foreach (var (t, tex) in _worldObjectSprites) arc[t] = tex;
         _objectSprites[ArtStyle.Arc] = arc;
@@ -296,6 +299,7 @@ public class Game1 : Game
         // Nobody's home packed up from under them.
         Interactions.Busy = (o, at) => o.Type == WorldObjectType.Hut
             && _scenes[_currentScene].Villagers.Any(v => v.Hut == new Point(at.X, at.Y)) ? "SOMEONE LIVES HERE" : null;
+        Houses.InUse = () => _scenes[_currentScene].Villagers.Where(v => v.Hut != null).Select(v => v.Hut.Value);
         WorldObjectMap.WaterAt = (x, y) => Interactions.IsWater(_scenes[_currentScene].Map, x, y);
         // Facing a villager, the player can recruit or assign it; those options come first.
         _player.CreatureOptions = p =>
@@ -310,11 +314,12 @@ public class Game1 : Game
             Environment.Exit(Dev.TechTreeSim.Run(sim.Map, sim.Objects) == 0 ? 0 : 1);
         }
 
-        if (Environment.GetEnvironmentVariable("NP_DEMO") == "village")
+        if (Environment.GetEnvironmentVariable("NP_DEMO") is "village" or "houses")
         {
             _currentScene = Scene.Overworld;
             Dev.DemoVillage.Setup(_scenes[Scene.Overworld], _player,
                 at => new Villager(at, _playerSheet, _playerLiftingSheet) { Look = _villagerLook });
+            if (Environment.GetEnvironmentVariable("NP_DEMO") == "houses") Dev.DemoVillage.Street(_scenes[Scene.Overworld], _player);
             _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
         }
 
@@ -529,6 +534,7 @@ public class Game1 : Game
             Prof.Start("arrivals+goals");
             UpdateArrivals(scene, dt);
             _goals.Update(_player, scene.Objects, dt);
+            NoteNewHouses(scene.Objects);
             Prof.Stop("arrivals+goals");
             if (GfxCheck.Frame % 30 == 0) GfxCheck.CheckCrowding(scene.Objects);
             if (GfxCheck.Frame == 1) GfxCheck.CheckMap(scene.Map.Terrain, scene.Objects);
@@ -802,6 +808,47 @@ public class Game1 : Game
     // Tall world objects (trees, logs, stacks, tables), enemies, and the player all occlude
     // each other by how far south (down-screen) they are, so they're collected into one sorted
     // pass rather than the player always drawing on top of trees regardless of position.
+    // A wall or roof piece: the frame its neighbours pick (Houses.Frame), a door or window half
+    // fitted over it, and the eave's shadow along the top of a wall right under a roof.
+    private void AddHousePiece(List<(float SortY, Action Draw)> drawables, WorldObjectMap objects, Vector2 pos, WorldObject obj,
+        Texture2D sheet, List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies)
+    {
+        const int T = TileMap.TileSize;
+        int x = (int)(pos.X / T), y = (int)(pos.Y / T);
+        var (col, row) = Houses.Frame(objects, x, y);
+        var dest = new Rectangle((int)pos.X, (int)pos.Y, T, T);
+        var src = new Rectangle(col * T, row * T, T, T);
+        bool wall = obj.Info.Part == "wall", eave = wall && Houses.UnderEave(objects, x, y);
+        Texture2D fit = null; Rectangle fitSrc = default;
+        if (obj.Fit == Houses.Door) { fit = _doorFit; fitSrc = new Rectangle(0, 0, T, T); }
+        else if (obj.Fit is Houses.WinL or Houses.WinR) { fit = _windowFit; fitSrc = new Rectangle(obj.Fit == Houses.WinL ? 0 : T, 0, T, T); }
+        bool veil = bodies.Any(b => pos.Y + T > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
+        var tint = veil ? Color.White * 0.55f : Color.White;
+        drawables.Add((pos.Y + T, () =>
+        {
+            _spriteBatch.Draw(sheet, dest, src, tint);
+            if (fit != null) _spriteBatch.Draw(fit, dest, fitSrc, tint);
+            if (eave) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, T, 2), Color.Black * (veil ? 0.15f : 0.3f));
+        }));
+    }
+
+    // A toast the moment a house stands complete: "HOUSE 4x3: ROOM FOR 2".
+    private readonly HashSet<Point> _houses = new();
+    private WorldObjectMap _housesOf;
+    private void NoteNewHouses(WorldObjectMap objects)
+    {
+        bool first = _housesOf != objects;
+        _housesOf = objects;
+        var now = Houses.All(objects);
+        foreach (var h in now)
+            if (_houses.Add(h.Door) && !first)
+            {
+                _toast = $"{h.Name}: ROOM FOR {h.Room}"; _toastTime = 2.4f;
+                Sfx.Play("goal");
+            }
+        _houses.RemoveWhere(d => !now.Any(h => h.Door == d));
+    }
+
     private void DrawYSorted(SceneState scene)
     {
         var drawables = new List<(float SortY, Action Draw)>();
@@ -826,6 +873,11 @@ public class Game1 : Game
             // tile; a taller sprite (e.g. a pine tree) overhangs upward into the tile above
             // instead of being squashed to fit, and the Y-sort key still keys off the tile's
             // base, so the overhang correctly draws in front of whatever's north of it.
+            if (obj.Info.Part != null)
+            {
+                AddHousePiece(drawables, scene.Objects, pos, obj, texture, bodies);
+                continue;
+            }
             var off = obj.DrawOffset;
             int footW = obj.Info.W * TileMap.TileSize;      // a big structure is centred on its whole footprint
             var destRect = new Rectangle(

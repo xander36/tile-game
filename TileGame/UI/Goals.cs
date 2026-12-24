@@ -16,7 +16,7 @@ public sealed class Goals
 
     private readonly HashSet<string> _did = new();      // action tags the player has performed
     private readonly HashSet<WorldObjectType> _seen = new();   // things that have existed (held or in the world)
-    private bool _engineOn, _recruited, _employed;
+    private bool _engineOn, _recruited, _employed, _house;
     private float _scan;
 
     private const string T0 = "SCAVENGER", T1 = "SETTLER", T2 = "ARTISAN", T3 = "PROTO-INDUSTRY", T4 = "INDUSTRY";
@@ -51,6 +51,7 @@ public sealed class Goals
         new(T2, "CAST BRONZE", "COPPER + TIN INGOTS IN THE KILN", g => g.Seen(WorldObjectType.BronzeIngot)),
         new(T2, "FORGE A BRONZE PICK", "FORGE, THEN STRIKE WITH A HAMMER", g => g.Seen(WorldObjectType.BronzePick)),
         new(T2, "BUILD A STORAGE SHED", "TABLE: SHED KIT. ONE BAY A MATERIAL", g => g.Seen(WorldObjectType.StorageShed)),
+        new(T2, "BUILD A HOUSE", "WORKBENCH: WALLS, A ROOF ON TOP, A DOOR", g => g._house),
         new(T2, "MOVE A BUILDING", "EMPTY IT, HOLD E: PACK UP TO A KIT", g => g.DidAny("PACK UP:")),
         new(T2, "BUILD A WATER WHEEL", "TABLE: WHEEL KIT. HOLD E BY WATER", g => g.Seen(WorldObjectType.WaterWheel)),
 
@@ -93,6 +94,7 @@ public sealed class Goals
                 if (!o.IsNatural) _seen.Add(o.Type);
                 if (o.Info.Fuel != null && o.On) _engineOn = true;
             }
+            if (Houses.All(objects).Count > 0) _house = true;
             foreach (var v in Entity.Bodies?.Invoke().OfType<Villager>() ?? Enumerable.Empty<Villager>())
             {
                 if (v.Hut != null) _recruited = true;

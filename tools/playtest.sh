@@ -20,5 +20,5 @@ for s in "${seeds[@]}"; do
   warns=$(grep -E "^play: " "$log" | grep -vcE "^play: (goal|opening|waited|engine|the blast|moving|running|a beast)")
   stuck=$(grep -o "STUCK at goal.*(at" "$log" | sed 's/ (at//')
   iron=$(grep -q "smelted iron by itself" "$log" && echo "furnace smelts" || echo "")
-  printf "%-5s %-6s %-8s %-6s %s %s\n" "$s" "$goals/39" "${last:-?}s" "$warns" "${stuck}" "$iron"
+  printf "%-5s %-6s %-8s %-6s %s %s\n" "$s" "$goals/40" "${last:-?}s" "$warns" "${stuck}" "$iron"
 done

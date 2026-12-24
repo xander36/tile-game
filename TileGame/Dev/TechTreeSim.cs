@@ -528,6 +528,7 @@ public static class TechTreeSim
         Check(!eng.On, "out of coal, the engine stops");
 
         Kits();
+        HouseChecks();
     }
 
     // Big structures stand on 2x1 or 2x2 tiles; you carry them as one-tile kits.
@@ -598,6 +599,90 @@ public static class TechTreeSim
                 .SequenceEqual(new[] { "furnace_kit", "hut_kit", "sawmill_kit", "shed_kit", "tannery_kit", "wheel_kit" })
             && GameData.Stations["forge"].Any(r => r.Out == WorldObjectType.EngineKit),
             "every big structure comes out of its station as a kit");
+    }
+
+    // Houses built a tile at a time (World/Houses.cs): the workbench makes the pieces, walls and
+    // roofs pick their look from their neighbours, a door makes it a house, villagers move in.
+    private static void HouseChecks()
+    {
+        Console.WriteLine("-- Houses");
+        Check(GameData.Stations["table"].Any(r => r.Out == WorldObjectType.Workbench), "the table makes a workbench");
+        var (wx, wy) = FindOpenArea(3, 3);
+        wx++; wy++;
+        _o.TryPlace(wx, wy, new WorldObject(WorldObjectType.Workbench));
+        Plan(wx, wy, "WATTLE");
+        Feed(wx, wy, (WorldObjectType.Stick, 2), (WorldObjectType.Clay, 1));
+        Check(CountAround(wx, wy, WorldObjectType.Wattle) == 4, "workbench: two sticks and clay make 4 wattle");
+        ClearArea(wx - 1, wy - 1, wx + 1, wy + 1);
+        var (ox, oy) = FindOpenArea(7, 6);
+
+        void Lay(int x, int y, WorldObjectType stack)
+        {
+            if (Houses.PieceAt(_o, x, y) != null) return;
+            _a.X = x; _a.Y = y + 1; _a.Facing = Direction.North; Give(stack, 8);
+            Do(GameData.Info(GameData.Info(stack).Raises.Value).Part == "roof" ? "BUILD ROOF" : "BUILD WALL");
+        }
+        // A 5-wide house: two rows of thatch over a row of wattle, starting at (hx, hy).
+        int hx = ox + 1, hy = oy + 1;
+        _a.X = hx; _a.Y = hy + 1; _a.Facing = Direction.North; Give(WorldObjectType.Thatch, 8);
+        Check(Labels().Contains("BUILD ROOF"), "holding thatch, open ground offers BUILD ROOF");
+        Do("BUILD ROOF");
+        Check(At(hx, hy, WorldObjectType.ThatchRoof) != null && _a.Held == new Stack(WorldObjectType.Thatch, 7), "a roof piece goes up, one off the stack");
+        for (int x = hx; x < hx + 5; x++) { Lay(x, hy, WorldObjectType.Thatch); Lay(x, hy + 1, WorldObjectType.Thatch); Lay(x, hy + 2, WorldObjectType.Wattle); }
+        Check(Enumerable.Range(hx, 5).All(x => At(x, hy, WorldObjectType.ThatchRoof) != null && At(x, hy + 1, WorldObjectType.ThatchRoof) != null && At(x, hy + 2, WorldObjectType.WattleWall) != null),
+            "laid a 5x3: two roof rows over a wall row");
+        Check(Houses.Frame(_o, hx, hy) == (Houses.Left, Houses.Ridge) && Houses.Frame(_o, hx + 2, hy) == (Houses.Mid, Houses.Ridge)
+              && Houses.Frame(_o, hx + 4, hy) == (Houses.Right, Houses.Ridge) && Houses.Frame(_o, hx + 2, hy + 1) == (Houses.Mid, Houses.Eave),
+            "roof pieces: ridge on top, eave below, edges at the ends");
+        Check(Houses.Frame(_o, hx, hy + 2) == (Houses.Left, 1) && Houses.Frame(_o, hx + 2, hy + 2) == (Houses.Mid, 1) && Houses.UnderEave(_o, hx + 2, hy + 2),
+            "wall pieces: bottom row, edges at the ends, in the eave's shadow");
+        Check(Houses.All(_o).Count == 0, "no door, no house yet");
+
+        _a.X = hx; _a.Y = hy + 3; _a.Facing = Direction.North; Give(WorldObjectType.Door);
+        Check(Labels().Contains("FIT DOOR: DOORS GO ON THE BOTTOM ROW, OFF THE CORNERS"), "a door won't go on a corner, and says why");
+        _a.X = hx + 1;
+        Check(Do("FIT DOOR") && _o.GetAll(hx + 1, hy + 2)[0].Fit == Houses.Door && _a.Held == null, "fit a door on the bottom row");
+        var house = Houses.All(_o).FirstOrDefault();
+        Check(house is { W: 5, H: 3, Room: 2 } && house.Door == new Point(hx + 1, hy + 2), "roof over wall with a door: a HOUSE 5x3 with room for 2");
+        _a.X = hx + 2; Give(WorldObjectType.Window);
+        Check(Do("FIT WINDOW") && _o.GetAll(hx + 2, hy + 2)[0].Fit == Houses.WinL && _o.GetAll(hx + 3, hy + 2)[0].Fit == Houses.WinR,
+            "a window takes two wall tiles side by side");
+        _a.X = hx + 1; _a.Y = hy + 4; Give(WorldObjectType.Wattle, 8);
+        Check(Labels().Contains("BUILD WALL: THE DOOR'S IN THE WAY"), "no wall under a door");
+
+        // Who lives here keeps it standing.
+        var tenant = new Villager(new Vector2((ox + 6) * 16, (oy + 5) * 16), null, null);
+        tenant.Join(house.Door);
+        var oldUse = Houses.InUse;
+        // (huts left standing elsewhere would draw wanderers of their own: set them aside)
+        var huts = _o.AllObjects().Where(p => p.Obj.Type == WorldObjectType.Hut).ToList();
+        foreach (var (x, y, o) in huts) _o.Remove(x, y, o);
+        Houses.InUse = () => new[] { tenant.Hut.Value };
+        _a.X = hx; _a.Y = hy + 3; _a.Held = null;
+        Check(Labels().Contains("TAKE DOWN WALL: SOMEONE LIVES HERE"), "a lived-in house can't be taken down");
+        Check(Villager.Arrival(_map, _o, new[] { tenant }, new Point(ox + 6, oy + 5)) != null, "room for 2: with one moved in, it still draws a wanderer");
+        var second = new Villager(new Vector2((ox + 5) * 16, (oy + 5) * 16), null, null);
+        second.Join(house.Door);
+        Check(Villager.Arrival(_map, _o, new[] { tenant, second }, new Point(ox + 6, oy + 5)) == null, "full: no more wanderers for it");
+        Houses.InUse = oldUse;
+        foreach (var (x, y, o) in huts) _o.TryPlace(x, y, o);
+
+        // Taking it apart: fittings first, and a fitting left without a wall to sit on drops off.
+        _a.X = hx + 2; _a.Held = null;
+        Check(Do("TAKE WINDOW") && _a.Held == new Stack(WorldObjectType.Window) && _o.GetAll(hx + 3, hy + 2)[0].Fit == Houses.None, "take the window off: both halves come away");
+        _a.X = hx; _a.Held = null;
+        Check(Do("TAKE DOWN WALL") && _a.Held == new Stack(WorldObjectType.Wattle) && At(hx, hy + 2, WorldObjectType.WattleWall) == null, "take down a wall piece onto the stack");
+        Check(At(hx + 1, hy + 2, WorldObjectType.WattleWall)?.Fit == Houses.None && CountArea(hx - 1, hy + 1, hx + 3, hy + 4, WorldObjectType.Door) == 1 && Houses.All(_o).Count == 0,
+            "the door, now on a corner, drops off: no longer a house");
+
+        // Roofs of different heights that touch meet as two roofs; a wing's eave runs on.
+        ClearArea(ox, oy, ox + 6, oy + 5);
+        foreach (var (x, y) in new[] { (ox + 1, oy + 1), (ox + 2, oy + 1), (ox + 1, oy + 2), (ox + 2, oy + 2), (ox + 3, oy + 2), (ox + 1, oy + 3), (ox + 2, oy + 3), (ox + 3, oy + 3) })
+            _o.TryPlace(x, y, new WorldObject(WorldObjectType.ShingleRoof));
+        Check(Houses.Frame(_o, ox + 2, oy + 2) == (Houses.Right, Houses.Slope) && Houses.Frame(_o, ox + 3, oy + 2) == (Houses.Single, Houses.Ridge)
+              && Houses.Frame(_o, ox + 2, oy + 3) == (Houses.Mid, Houses.Eave),
+            "a tall roof beside a low one: two roofs with their own edges, one eave along both");
+        ClearArea(ox, oy, ox + 6, oy + 5);
     }
 
     // An open patch of ground w x h (not solid, not water), its top-left corner.

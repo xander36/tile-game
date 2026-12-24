@@ -58,7 +58,7 @@ public class Villager : Player
                         p.Held = null; Job = Role.Idle; Status = "JOINED"; Hut = hut; _home = hut;
                     });
                 else
-                    yield return new Option("RECRUIT", false, null, "NEEDS A FREE HUT NEARBY");
+                    yield return new Option("RECRUIT", false, null, "NEEDS A FREE HOME NEARBY");
             }
             yield break;
         }
@@ -96,20 +96,23 @@ public class Villager : Player
         return null;
     }
 
-    // A hut within reach that no other villager lives in.
+    // A home within reach with room left in it: a hut no one lives in, or a house with fewer in it
+    // than it has room for (Houses.Home). Its key point is where the newcomer lives.
     private Point? FreeHut(int range = HutRange)
     {
         if (_seen == null) return null;
-        var taken = Bodies?.Invoke().OfType<Villager>().Where(v => v != this && v.Hut != null).Select(v => v.Hut.Value).ToHashSet() ?? new();
+        var taken = Bodies?.Invoke().OfType<Villager>().Where(v => v != this && v.Hut != null).Select(v => v.Hut.Value).ToList() ?? new();
         Point? best = null; int bestD = int.MaxValue;
-        foreach (var (x, y, o) in _seen.AllObjects())
+        foreach (var home in FreeHomes(_seen, taken))
         {
-            if (o.Type != WorldObjectType.Hut || taken.Contains(new Point(x, y))) continue;
-            int d = Math.Abs(x - Tile.X) + Math.Abs(y - Tile.Y);
-            if (d <= range && d < bestD) { best = new Point(x, y); bestD = d; }
+            int d = Math.Abs(home.X - Tile.X) + Math.Abs(home.Y - Tile.Y);
+            if (d <= range && d < bestD) { best = home; bestD = d; }
         }
         return best;
     }
+
+    private static IEnumerable<Point> FreeHomes(WorldObjectMap objects, List<Point> taken) =>
+        Houses.Homes(objects).Where(h => taken.Count(p => h.Tiles.Contains((p.X, p.Y))) < h.Room).Select(h => h.Key);
 
     // Where a wanderer would walk in from right now, or null: only while some hut stands free and
     // no wanderer is already about. The open tile reachable from the free hut that lies nearest
@@ -118,9 +121,8 @@ public class Villager : Player
     {
         var all = villagers.ToList();
         if (all.Any(v => v.Job == Role.Wanderer)) return null;
-        var taken = all.Where(v => v.Hut != null).Select(v => v.Hut.Value).ToHashSet();
-        var free = objects.AllObjects().Where(p => p.Obj.Type == WorldObjectType.Hut && !taken.Contains(new Point(p.X, p.Y)))
-            .Select(p => new Point(p.X, p.Y)).ToList();
+        var taken = all.Where(v => v.Hut != null).Select(v => v.Hut.Value).ToList();
+        var free = FreeHomes(objects, taken).ToList();
         if (free.Count == 0) return null;
         var hut = free[0];
         // Walk out from the hut over open ground; the newcomer turns up at the reachable tile
@@ -251,7 +253,7 @@ public class Villager : Player
                 // Make for the nearest free hut and wait beside it; nothing free, just stand about.
                 if (FreeHut(80) is not { } home) { Status = ""; return; }
                 if (Math.Abs(home.X - Tile.X) + Math.Abs(home.Y - Tile.Y) <= 3) { Status = "WANTS A HOME: OFFER WHEAT"; return; }
-                Seek(map, objects, o => o.Type == WorldObjectType.Hut && objects.AnchorOf(o) is { } an && an.X == home.X && an.Y == home.Y, "", "LOOKING FOR A HOME");
+                Seek(map, objects, o => objects.GetAll(home.X, home.Y).Contains(o), "", "LOOKING FOR A HOME");
                 return;
 
             case Role.Worker when Held is { } tool && JobFor(tool.Type) is { } job:
