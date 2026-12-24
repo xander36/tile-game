@@ -23,9 +23,14 @@ map and exits, `NP_WORLDTXT=dir` writes it as map text.
 
 ## Tools, items, sound
 
-- A carried tool is its own ground sprite held in the hand (no rotation, no resampling), bobbing
-  with the step. Putting it to work (CHOP, BREAK, HUNT...) or Space plays a three-frame swing in
-  exact quarter turns. Small things (flint, rope, wheat) aren't drawn on the body: the hand slot
+- A carried tool rides slung on your back at 45 degrees (`Entities/ToolCarry.cs`: its upright
+  art row-sheared so the shaft is a clean pixel staircase while the head stays exactly as drawn,
+  and 4 shaft rows shorter so it sits tight), head up past the shoulder, bobbing and swaying with the step. Putting it to work (CHOP, BREAK,
+  HUNT...) or Space brings it into the hands for a three-frame swing (raised overhead, 45 degrees forward, struck; never
+  behind the back) in exact quarter turns of the upright and of the same 45-degree shear, the
+  shaft 4 rows longer so it reaches into the target tile,
+  blade coming down into the target, turning on the character's own hand. Between hits it stays
+  in the hands, resting where it struck; walking off slings it again. Small things (flint, rope, wheat) aren't drawn on the body: the hand slot
   shows them.
 - One animal, the **beast**: wanders, shies from anyone holding a blade or axe, HALTER it into a
   pack beast (carries 2, hitches to a cart), or HUNT it for hide and meat.

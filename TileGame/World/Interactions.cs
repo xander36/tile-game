@@ -24,6 +24,7 @@ public interface IActor
 public sealed record Option(string Label, bool Hold, Action Do, string Tag = null, int Done = 0, int Need = 0)
 {
     public bool Off => Do == null;
+    public bool Swings { get; init; }           // work done with a swung tool (see SwingVerbs)
 }
 
 public static class Interactions
@@ -57,7 +58,7 @@ public static class Interactions
             if (o.Off) continue;
             var tag = o.Tag ?? o.Label;
             bool swings = SwingVerbs.Contains(o.Label.Split(' ')[0]);
-            opts[i] = o with { Tag = tag, Do = () => { o.Do(); if (swings) (a as Player)?.Swing(); Performed?.Invoke(a, tag, at); } };
+            opts[i] = o with { Tag = tag, Swings = swings && a is Player p && p.HeldType is { } ht && Player.IsDirectional(ht), Do = () => { o.Do(); if (swings) (a as Player)?.Swing(); Performed?.Invoke(a, tag, at); } };
         }
         return opts;
     }

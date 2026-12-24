@@ -32,7 +32,7 @@ public class Player : Creature, IActor
     // Tools: their Content/objects/*.png packs held poses below the ground icon (see
     // World/ItemSpriteLayout.cs); the east one is turned to any angle by Entities/ToolSwing.cs.
     // Small things (everything else that isn't carried overhead) aren't drawn on the body.
-    private static bool IsDirectional(WorldObjectType t) => GameData.Info(t).Art == "tool";
+    internal static bool IsDirectional(WorldObjectType t) => GameData.Info(t).Art == "tool";
 
     private readonly Texture2D _sheet;
     private readonly Texture2D _liftingSheet;
@@ -201,6 +201,7 @@ public class Player : Creature, IActor
     {
         if (IsMoving)
         {
+            _ready = 0f;                      // walking off slings the tool again
             AdvanceStep(dt, CurrentSpeed);
             Animate(dt);
             return;
@@ -293,29 +294,43 @@ public class Player : Creature, IActor
     private float _swing = -1f;                  // seconds into the current swing, or -1
     public bool Swinging => _swing >= 0f;
     public void Swing() { if (HeldType is { } t && IsDirectional(t)) _swing = 0f; }
-    protected void TickSwing(float dt) { if (_swing >= 0f && (_swing += dt) >= SwingTime) _swing = -1f; }
+    protected void TickSwing(float dt)
+    {
+        if (_ready > 0f) _ready -= dt;
+        if (_swing >= 0f && (_swing += dt) >= SwingTime) { _swing = -1f; _ready = ReadyTime; }
+    }
+
+    // Between hits the tool stays in the hands, resting where it struck, instead of going back on
+    // your back after every swing; walking off (or a moment's pause) slings it again. Holding E on
+    // work that swings (Option.Swings) raises it ready for the blow.
+    private const float ReadyTime = 0.8f;
+    private float _ready;
+    private bool WindingUp => HoldProgress > 0f && Current is { Swings: true };
+    private bool ToolInHands => _swing >= 0f || _previewSwing >= 0 || _ready > 0f || WindingUp;
 
     // Swing frame from time: wind-up, the arc, then the strike held a moment.
     private static readonly float[] SwingFrameEnds = { 0.07f, 0.12f };
     public static int SwingFrameAt(float t) { int i = 0; while (i < SwingFrameEnds.Length && t >= SwingFrameEnds[i]) i++; return i; }
 
-    // Tool poses in exact quarter turns only (Entities/ToolSwing.cs: 0 east, 1 down, 2 west,
-    // 3 up), so the hand-drawn head never gets resampled. Per facing (west mirrors east): the
-    // hand as a pixel corner in the 16x16 body cell, the quarter, and whether the body hides it.
-    // (Carrying uses the hand-drawn carry poses instead.) A swing goes back, up and over into the
-    // faced tile.
-    private static readonly int[] SwingE = { 2, 3, 0 };   // back, raised, struck forward into the tile
-    private static readonly int[] SwingS = { 3, 0, 1 };   // raised, out to the side, struck down at your feet
-    private static readonly int[] SwingN = { 1, 0, 3 };   // down at the side, out, struck up into the tile ahead
+    // Tool poses as octants (Entities/ToolSwing.cs: 0 east, 1 down-right, 2 down ... 6 up,
+    // 7 up-right), all exact quarter turns of hand-drawn or sheared art, so the head is never
+    // resampled. Per facing (west mirrors east). The swing never passes behind your back (that
+    // read as the tool going back on it): side-on it goes raised overhead, forward at 45 degrees,
+    // then struck level into the tile.
+    private static readonly int[] SwingE = { 6, 7, 0 };   // raised, forward and down, struck into the tile
+    private static readonly int[] SwingS = { 6, 0, 2 };   // raised, out to the side, struck down at your feet
+    private static readonly int[] SwingN = { 2, 0, 7 };   // down at the side, out, struck up and out ahead (never behind the head)
 
     private (Point Pivot, int Quarter, bool Behind) ToolPose()
     {
-        int f = System.Math.Min(2, _previewSwing >= 0 ? _previewSwing : SwingFrameAt(_swing));
+        int f = System.Math.Min(2, _previewSwing >= 0 ? _previewSwing
+                                 : _swing >= 0f ? SwingFrameAt(_swing)
+                                 : WindingUp ? 0 : 2);
         return _facing switch
         {
-            Direction.North => (new Point(12, 9), SwingN[f], SwingN[f] == 3),
-            Direction.South => (new Point(12, 9), SwingS[f], SwingS[f] == 3),
-            _ => (new Point(10, 9), SwingE[f], SwingE[f] >= 2),
+            Direction.North => (new Point(12, 9), SwingN[f], false),
+            Direction.South => (new Point(12, 9), SwingS[f], SwingS[f] == 6),
+            _ => (new Point(10, 9), SwingE[f], SwingE[f] == 6),     // raised: past the back of the head
         };
     }
 
@@ -408,45 +423,54 @@ public class Player : Creature, IActor
         }
         else if (IsDirectional(heldType.Value))
         {
-            if (_swing >= 0f || _previewSwing >= 0)
+            if (ToolInHands)
             {
-                // Swinging: the tool's own east pose turned by exact quarter turns around the
-                // hand (Entities/ToolSwing.cs), so the drawn head is never resampled.
-                var (pivot, quarter, behind) = ToolPose();
-                var cell = ToolSwing.Get(item, quarter);
+                // Swinging: the tool turned by exact quarter turns (Entities/ToolSwing.cs, so the
+                // drawn head is never resampled) around the body frame's own hand, which is drawn
+                // again over the shaft so it grips. Facing you or side-on, the right (front)
+                // hand; from behind, whichever hand the frame shows.
+                var (pivot, octant, behind) = ToolPose();
+                var hand = ToolCarry.FindHand(sheet, src, true)
+                           ?? (_facing == Direction.North ? ToolCarry.FindHand(sheet, src, false) : null);
+                if (hand != null) pivot = new Point(hand.X + 1, hand.Y + 1);
+                if (hand != null && hand.X < TileMap.TileSize / 2) octant = (12 - octant) % 8;   // left hand: mirror the sweep
+                var cell = ToolSwing.Get(item, octant);
                 int px = flip ? TileMap.TileSize - pivot.X : pivot.X;
                 var swung = new Piece(cell, cell.Bounds,
                     new Rectangle((int)Position.X + px - ToolSwing.Pivot.X, (int)Position.Y + pivot.Y - ToolSwing.Pivot.Y, ToolSwing.Cell, ToolSwing.Cell),
                     fx, Color.White);
                 if (behind) { pieces.Add(swung); pieces.Add(arcBody); }
-                else { pieces.Add(arcBody); pieces.Add(swung); }
+                else
+                {
+                    pieces.Add(arcBody);
+                    pieces.Add(swung);
+                    if (hand != null) pieces.Add(new Piece(hand.Overlay, hand.Overlay.Bounds, dest, fx, DrawColor));
+                }
             }
             else
             {
-                // Carried: the tool's own ground sprite (hand-drawn on a steep diagonal: the very
-                // object you'd drop) held up in the hand, moved but never turned or resampled.
-                // Facing the camera it rises beside you, head out past the shoulder; from behind,
-                // the same on the other side; side-on it's held up ahead of you. It bobs a pixel
-                // with the step (not from behind, where the arm doesn't move).
-                int bob = _animFrame % 2 == 1 ? 1 : 0;
-                var (hand, mirror, behind) = _facing switch
+                // Slung on the back at 45 degrees (Entities/ToolCarry.cs: sheared, head untouched).
+                // Facing away it lies across your back; facing you or side-on it's behind you,
+                // head up past one shoulder, handle out past the other hip. It bobs and sways with
+                // the step. A swing brings it round into the hands.
+                var carry = ToolCarry.Tool(item);
+                int w = carry.Back.Width, th = carry.Back.Height;
+                bool step = _animFrame % 2 == 1;
+                int bob = step ? 1 : 0, sway = step ? 1 : 0;
+                // centre of the sprite in the (unmirrored) body cell; mirrored = head top-left
+                var (cx, cy, mirrored, front) = _facing switch
                 {
-                    Direction.South => (new Point(13, 11 + bob), false, false),
-                    Direction.North => (new Point(3, 11), true, false),
-                    _ => (new Point(11, 11 + bob), false, false),
+                    Direction.North => (9 + sway, 8 + bob, false, true),
+                    Direction.South => (7 - sway, 7 + bob, true, false),
+                    _ => (5 - sway, 7 + bob, true, false),
                 };
-                var rect = ItemSpriteLayout.VerticalPairGround;
-                var grip = CarryGrip(item);                       // in the unmirrored sprite
-                if (mirror) grip.X = rect.Width - grip.X;
-                bool sideFlip = flip;                              // west: everything mirrored with the body
-                if (sideFlip) { hand.X = TileMap.TileSize - hand.X; grip.X = rect.Width - grip.X; }
-                var eff = (mirror ^ sideFlip) ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
-                var tool = new Piece(item, rect,
-                    new Rectangle((int)Position.X + hand.X - grip.X, (int)Position.Y + hand.Y - grip.Y, rect.Width, rect.Height), eff, Color.White);
-                // Where a step frame swings the arm in, slide the tool over to stay in the hand.
-                tool = Snap(arcBody, tool, new Point(hand.X < TileMap.TileSize / 2 ? 1 : -1, 0));
-                if (behind) { pieces.Add(tool); pieces.Add(arcBody); }
-                else { pieces.Add(arcBody); pieces.Add(tool); }
+                int x = cx - w / 2, y = cy - th / 2;
+                if (flip) { x = TileMap.TileSize - (x + w); mirrored = !mirrored; }
+                var tool = new Piece(carry.Back, carry.Back.Bounds,
+                    new Rectangle((int)Position.X + x, (int)Position.Y + y, w, th),
+                    mirrored ? SpriteEffects.FlipHorizontally : SpriteEffects.None, Color.White);
+                if (front) { pieces.Add(arcBody); pieces.Add(tool); }
+                else { pieces.Add(tool); pieces.Add(arcBody); }
             }
         }
         // Anything else held is small (flint, rope, a sheaf of wheat): it isn't drawn on the body
@@ -471,24 +495,6 @@ public class Player : Creature, IActor
 
     // Slides `item` toward `body` (step = which way, one axis) until the two touch, 8-connected,
     // measured on real pixels. Only closes a gap; an item already touching or overlapping stays.
-    // The hand on a tool's ground sprite: a pixel corner just above the butt (its lowest solid
-    // pixel), so the butt pokes a little out of the fist.
-    private static readonly Dictionary<Texture2D, Point> Grips = new();
-    private static Point CarryGrip(Texture2D sheet)
-    {
-        if (Grips.TryGetValue(sheet, out var g)) return g;
-        var r = ItemSpriteLayout.VerticalPairGround;
-        var px = new Color[r.Width * r.Height];
-        sheet.GetData(0, r, px, 0, px.Length);
-        g = new Point(r.Width / 2, r.Height - 2);
-        for (int y = r.Height - 1; y >= 0; y--)
-        {
-            int x = System.Array.FindIndex(px, y * r.Width, r.Width, c => c.A > 0);
-            if (x >= 0) { g = new Point(x - y * r.Width + 1, y - 1); break; }
-        }
-        return Grips[sheet] = g;
-    }
-
     private static Piece Snap(Piece body, Piece item, Point step)
     {
         var bodyPx = new HashSet<Point>(SpriteMask.World(body.Tex, body.Src, body.Dest, body.Fx != SpriteEffects.None));
