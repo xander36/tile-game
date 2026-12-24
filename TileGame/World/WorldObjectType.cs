@@ -25,4 +25,6 @@ public enum WorldObjectType
     Pipe, Shaft, SteamEngine, BlastFurnace,
     // kits: big structures folded into one carryable tile
     ShedKit, WheelKit, SawmillKit, TanneryKit, EngineKit, FurnaceKit,
+    // late tools (appended: the order above is never changed)
+    SteelPick,
 }

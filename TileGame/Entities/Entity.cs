@@ -26,6 +26,15 @@ public abstract class Entity
     // Mid-step a body holds both the tile it's leaving and the one it's entering; standing, only its own.
     public bool Holds(Point t) => IsMoving ? TileOf(_stepFrom) == t || TileOf(_stepTo) == t : TileOf(Position) == t;
 
+    public static Entity BodyOn(int x, int y, Entity except = null)
+    {
+        if (Bodies == null) return null;
+        var t = new Point(x, y);
+        foreach (var b in Bodies())
+            if (b != except && b.Holds(t)) return b;
+        return null;
+    }
+
     public static bool BodyAt(int x, int y, Entity except = null)
     {
         if (Bodies == null) return false;
@@ -38,13 +47,13 @@ public abstract class Entity
     // Cardinal, single-tile glide: starts a move to the adjacent tile in `direction` if it's
     // clear, then AdvanceStep interpolates Position there over time. Always lands exactly on
     // the tile grid when it completes, so entities never rest at a sub-tile offset.
-    protected bool TryStartStep(Vector2 direction, TileMap map, WorldObjectMap objects = null)
+    protected bool TryStartStep(Vector2 direction, TileMap map, WorldObjectMap objects = null, bool squeeze = false)
     {
         if (IsMoving) return false;
 
         var to = Position + direction * TileMap.TileSize;
         if (Overlaps(to, map, objects)) return false;
-        if (IsBody && BodyAt(TileOf(to).X, TileOf(to).Y, this)) return false;
+        if (IsBody && !squeeze && BodyAt(TileOf(to).X, TileOf(to).Y, this)) return false;
 
         _stepFrom = Position;
         _stepTo = to;

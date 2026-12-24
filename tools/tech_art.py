@@ -247,25 +247,24 @@ def kiln():
 
 
 def forge():
-    """A stone hearth with a glowing bed of coals, an anvil standing on its near corner."""
+    """A coursed stone hearth with a glowing bed of coals, sooted above the fire, an anvil
+    standing on its near corner."""
     cv = Canvas(16, 18)
     ground_shadow(cv, 8.8, 16.4, 7.8, 1.8)
     hearth = {(x, y) for x in range(1, 15) for y in range(6, 16)}
-    blob(cv, hearth, ROCK, 31, 0.15)
-    for y in range(6, 16):
-        for x in range(1, 15):
-            if (y % 3 == 0 and 1 < x < 14) or ((x + (y // 3) * 3) % 6 == 0 and 6 < y):
-                cv.put(x, y, ROCK['ramp'][0])                                 # stone courses
+    masonry(cv, hearth, DRESSED, 31, course=3, unit=5)
     for x in range(3, 13):
         for y in (6, 7, 8):
             cv.put(x, y, EMBER[(x * 7 + y * 3) % 3 + (1 if y == 6 else 0)])
+    for x in (2, 13):
+        cv.put(x, 6, ROCK['ramp'][3]); cv.put(x, 7, ROCK['ramp'][2])        # the hearth's lip
+    grime(cv, 33, 0.18)
     anvil = {(x, y) for x in range(9, 16) for y in (3, 4)} | {(x, 5) for x in range(11, 14)}
     for (x, y) in anvil:
-        cv.put(x, y, IRON['ramp'][3] if y == 3 else IRON['ramp'][1])
+        cv.put(x, y, IRON['ramp'][3] if y == 3 and x < 14 else IRON['ramp'][2] if y == 3 else IRON['ramp'][1])
     outline_shape(cv, anvil, IRON)
+    cv.put(9, 3, IRON['ramp'][1])                               # the horn's tip
     return cv
-
-
 
 
 def cart():
@@ -295,19 +294,28 @@ def cart():
 
 
 def minecart():
-    """A riveted iron tub on four small wheels; sits in the middle of a rail tile."""
+    """A riveted iron tub on four small wheels, dented and rust-streaked; sits in the middle of a
+    rail tile."""
     cv = Canvas(16, 16)
     tub = {(x, y) for y in range(5, 12) for x in range(2 + (y > 9), 14 - (y > 9))}
     for (x, y) in tub:
         c = IRON['ramp'][3] if y == 5 else IRON['ramp'][2] if y < 8 else IRON['ramp'][1]
         if y == 6 and 3 < x < 12:
             c = IRON['outline']                                                  # inside of the tub
+        if y == 7 and 3 < x < 12:
+            c = IRON['ramp'][0]                                                  # the load's shadow
         if y in (8, 10) and x % 3 == 0:
             c = IRON['ramp'][3]                                                  # rivets
         cv.put(x, y, c)
+    for x in range(3, 13):
+        if x % 4 == 1:
+            cv.put(x, 9, IRON['ramp'][0])                                        # plate seams
     outline_shape(cv, tub, IRON)
+    grime(cv, 61, 0.22)
+    rust_streaks(cv, [(x, 8) for x in range(3, 13) if x % 3 == 0] + [(4, 5), (10, 5)], 2)
     for x in (3, 4, 11, 12):
         cv.put(x, 12, IRON['outline']); cv.put(x, 13, IRON['ramp'][0])
+    cv.put(4, 12, IRON['ramp'][1]); cv.put(12, 12, IRON['ramp'][1])            # axle bosses
     return cv
 
 
@@ -507,6 +515,79 @@ ROAST = pal('2e1a10', '5a3420', '7e4c2c', 'a06a3c', 'bc8a54')
 BRICK = pal('2e1a14', '5a3024', '7a4430', '965a3e', 'ac7050')
 COAL = (hexc('121214'), hexc('2c2c32'), hexc('7a808c'))
 RUST = (hexc('3e2016'), hexc('8a4a30'), hexc('c47c56'))
+
+# Machines are weathered like everything else in the world: a clean machine reads as a toy next to
+# the bark, rock and fired clay. These passes run after a machine is drawn.
+BOILER = pal('1c1f24', '2e333a', '454b53', '5e646c', '787e84', '8e9498')        # sooty plate steel
+SOOT_ROCK = pal('2a2b30', '3c3e44', '50525a', '65676c', '7a7c80')     # fire-darkened masonry
+PIPE = pal('2e1a12', '54301f', '7a4a30', '9a6440', 'b07a52')          # weathered copper
+DRESSED = pal('33353b', '4c4f56', '62656b', '777a7f', '8c8e92')      # worked stone, a step under the boulders
+GLOWS = set(EMBER) | set(WATER)
+
+
+def tone(c, f):
+    return (max(0, min(255, int(c[0] * f))), max(0, min(255, int(c[1] * f))), max(0, min(255, int(c[2] * f))), c[3])
+
+
+def grime(cv, seed, amount=0.2, box=None):
+    """Clumped dirt that dulls a surface in patches: never on glow, water or the cast shadow."""
+    x0, y0, x1, y1 = box or (0, 0, cv.w, cv.h)
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            c = cv.get(x, y)
+            if c[3] < 255 or c in GLOWS:
+                continue
+            n = 0.65 * noise(x // 2, y // 2, seed) + 0.35 * noise(x, y, seed + 1)
+            if n > 0.45:
+                cv.put(x, y, tone(c, 1 - amount * (n - 0.45) / 0.55))
+
+
+def soot(cv, cx, y, rise, half, strength=0.45, seed=0):
+    """Soot climbing from an opening at (cx, y) up `rise` rows, widest and darkest at the opening."""
+    for dy in range(rise):
+        k = 1 - dy / rise
+        w = half * (0.6 + 0.4 * k) + (noise(dy, 0, seed) - 0.5)
+        for x in range(int(cx - w - 1), int(cx + w + 2)):
+            c = cv.get(x, y - dy)
+            if c[3] < 255 or c in GLOWS or abs(x + 0.5 - cx) > w:
+                continue
+            cv.put(x, y - dy, tone(c, 1 - strength * k * (0.7 + 0.3 * noise(x, y - dy, seed))))
+
+
+def rust_streaks(cv, spots, length=3):
+    """Rust run down from rivets and seams: a stained pixel under each spot, fading."""
+    for (x, y) in spots:
+        for dy in range(1, length + 1):
+            c = cv.get(x, y + dy)
+            if c[3] < 255 or c in GLOWS:
+                break
+            r = RUST[1] if dy == 1 else RUST[0]
+            f = 0.55 if dy == 1 else 0.3
+            cv.put(x, y + dy, tuple(int(c[i] * (1 - f) + r[i] * f) for i in range(3)) + (255,))
+
+
+def masonry(cv, cells, p, seed, course=3, unit=5, lit=True):
+    """Coursed stone: blocks a course high, staggered, each its own shade, bevel-lit top and left,
+    the mortar the darkest of the ramp. Shaded across the whole shape from the top left."""
+    xs = [x for x, _ in cells]; ys = [y for _, y in cells]
+    bx0, bx1, by0, by1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    n = len(p['ramp'])
+    for (x, y) in cells:
+        row = (y - by0) // course
+        off = (row * 3) % unit
+        col = (x + off) // unit
+        in_row = (y - by0) % course
+        in_col = (x + off) % unit
+        if in_row == course - 1 or in_col == unit - 1:
+            cv.put(x, y, p['ramp'][0])
+            continue
+        g = 0.62 - 0.5 * ((x - bx0) / max(1, bx1 - bx0) - 0.35) if lit else 0.5
+        v = g + 0.22 * (noise(col, row, seed) - 0.5) + 0.06 * (noise(x, y, seed + 3) - 0.5)
+        if in_row == 0 and noise(col, row, seed + 5) > 0.3:
+            v += 0.1                                           # a worn top edge catches the light
+        cv.put(x, y, p['ramp'][max(1, shade_index(v, n))])
+    outline_shape(cv, cells, p)
+
 
 
 ROCKP = ROCK                      # the boulders' stone
@@ -744,8 +825,8 @@ def net_sheet(kind):
                         o = 6 + t if kind == 'pipe' else 7 + t
                         x, y = {'N': (o, j), 'S': (o, 15 - j), 'W': (j, o), 'E': (15 - j, o)}[d]
                         if kind == 'pipe':
-                            ramp = COPPER['ramp']
-                            c = [ramp[3], ramp[2], ramp[1], COPPER['outline']][t]
+                            ramp = PIPE['ramp']
+                            c = [ramp[3], ramp[2], ramp[1], PIPE['outline']][t]
                             if live and t == 1 and j % 3 == 1:
                                 c = WATER[2]
                         else:
@@ -756,8 +837,10 @@ def net_sheet(kind):
             if kind == 'pipe':
                 for x in range(5, 11):
                     for y in range(5, 11):
-                        cv.put(x, y, COPPER['ramp'][3] if y == 5 else COPPER['ramp'][2] if y < 9 else COPPER['ramp'][1])
-                outline_shape(cv, {(x, y) for x in range(5, 11) for y in range(5, 11)}, COPPER)
+                        cv.put(x, y, PIPE['ramp'][3] if y == 5 else PIPE['ramp'][2] if y < 9 else PIPE['ramp'][1])
+                outline_shape(cv, {(x, y) for x in range(5, 11) for y in range(5, 11)}, PIPE)
+                for (bx, by) in ((6, 6), (9, 6), (6, 9), (9, 9)):
+                    cv.put(bx, by, IRON['ramp'][2] if by == 6 else IRON['ramp'][1])     # the joint's bolts
             else:
                 for (bx, by) in ((6, 6), (6, 7), (9, 6), (9, 7), (6, 8), (9, 8)):
                     cv.put(bx, by, WOOD['ramp'][2])
@@ -768,7 +851,7 @@ def net_sheet(kind):
     for i, y in enumerate((2, 5)):
         for x in range(0, 8):
             if kind == 'pipe':
-                icon.put(x, y, COPPER['ramp'][3]); icon.put(x, y + 1, COPPER['ramp'][1])
+                icon.put(x, y, PIPE['ramp'][3]); icon.put(x, y + 1, PIPE['ramp'][1])
             else:
                 icon.put(x, y, IRON['ramp'][3]); icon.put(x, y + 1, IRON['ramp'][0])
     for y in range(2, 8):
@@ -870,44 +953,54 @@ def storage_shed():
 
 
 def blast_furnace():
-    """2x2. A tapering stone stack on a broad plinth, banded with iron; molten iron runs from the
-    tap hole along a channel to a mould."""
+    """2x2. A tapering tower of fire-blackened coursed stone on a broad plinth, held in rusted iron
+    bands, sooted from the throat down; molten iron runs from the tap hole along a channel to a
+    mould."""
     cv = Canvas(32, 48)
     ground_shadow(cv, 16.5, 46.4, 16, 2)
     base = {(x, y) for x in range(1, 31) for y in range(33, 46)}
-    blob(cv, base, ROCK, 93, 0.2)
-    for (x, y) in base:
-        if y % 3 == 0 or (x + (y // 3) * 4) % 8 == 0:
-            cv.put(x, y, ROCK['ramp'][0])
-    outline_shape(cv, base, ROCK)
+    masonry(cv, base, DRESSED, 93, course=3, unit=6)
     tower = set()
     for y in range(3, 34):
         half = 6 + (y - 3) * 8 // 30
         for x in range(16 - half, 16 + half):
             tower.add((x, y))
-    blob(cv, tower, ROCK, 91, 0.2)
-    for (x, y) in tower:
-        if y % 5 == 1 and 16 - (6 + (y - 3) * 8 // 30) < x < 15 + (6 + (y - 3) * 8 // 30):
-            cv.put(x, y, ROCK['ramp'][1])                     # courses, short of the edges
-        if (x + (y // 5) * 3) % 7 == 0 and y % 5 != 1:
-            cv.put(x, y, ROCK['ramp'][1])                     # staggered joints
-        if y in (11, 22):
-            cv.put(x, y, IRON['ramp'][2] if x < 16 else IRON['ramp'][1])
+    masonry(cv, tower, SOOT_ROCK, 91, course=3, unit=5)
+    for y in (12, 23):
+        half = 6 + (y - 3) * 8 // 30
+        band = [(x, y) for x in range(16 - half, 16 + half)]
+        for (x, _) in band:
+            cv.put(x, y, IRON['ramp'][2] if x < 13 else IRON['ramp'][1])
             cv.put(x, y + 1, IRON['ramp'][0])
-    outline_shape(cv, tower, ROCK)
+        cv.put(16 - half, y, IRON['outline']); cv.put(15 + half, y, IRON['outline'])
+        rust_streaks(cv, [(x, y + 1) for x in range(16 - half + 1, 15 + half) if noise(x, y, 7) > 0.62], 3)
     for x in range(11, 21):
         cv.put(x, 3, EMBER[1] if x % 2 else EMBER[0])          # glow at the throat
+        cv.put(x, 2, SOOT_ROCK['outline'])
+    soot(cv, 16, 9, 7, 6, 0.4, 5)                                # the throat smokes down its own face
+    for x in range(16 - 5, 16 + 5):
+        if noise(x, 1, 9) > 0.5:
+            for y in range(4, 4 + int(3 + 6 * noise(x, 2, 9))):
+                c = cv.get(x, y)
+                if c[3] == 255 and c not in GLOWS:
+                    cv.put(x, y, tone(c, 0.8))                   # soot runs
     mouth = {(x, y) for x in range(12, 18) for y in range(36, 43) if not (y == 36 and x in (12, 17))}
     for (x, y) in mouth:
         cv.put(x, y, EMBER[2] if y > 39 else EMBER[1])
+    for x in range(12, 18):
+        cv.put(x, 35, SOOT_ROCK['ramp'][3] if x < 15 else SOOT_ROCK['ramp'][2])   # the arch stone
+    soot(cv, 15, 35, 6, 3, 0.45, 6)
     for x in range(17, 26):
         cv.put(x, 42, EMBER[3] if x % 3 else EMBER[2]); cv.put(x, 43, EMBER[1])
+    for x in range(17, 26):
+        cv.put(x, 44, ROCK['ramp'][0])                           # the channel's lip
     mould = {(x, y) for x in range(25, 30) for y in range(40, 45)}
     for (x, y) in mould:
         cv.put(x, y, IRON['ramp'][1])
     outline_shape(cv, mould, IRON)
     for x in range(26, 29):
         cv.put(x, 41, EMBER[2])
+    grime(cv, 95, 0.2)
     return cv
 
 
@@ -1005,50 +1098,77 @@ def tannery():
 
 
 def steam_engine():
-    """2x1. A riveted boiler lying on a brick firebox, tall chimney at the back, the piston driving
-    a flywheel on the right."""
+    """2x1. A riveted plate boiler lying on a brick firebox, a banded chimney at the back, the
+    piston driving a heavy flywheel on the right. Sooted, oiled and rust-streaked."""
     cv = Canvas(32, 26)
     ground_shadow(cv, 16.5, 24.4, 15.8, 1.6)
-    box = {(x, y) for x in range(1, 20) for y in range(17, 25)}
+    # Flywheel first: the cylinder and its rod stand in front of it.
+    cx, cy, R = 25.5, 17.5, 6.2
+    for (x, y) in ellipse_cells(cx, cy, R, R, 32, 26):
+        dx, dy = x + .5 - cx, y + .5 - cy
+        r = math.hypot(dx, dy)
+        lit = -(dx * LIGHT[0] + dy * LIGHT[1]) / max(r, 0.01)
+        if r > R - 0.9:
+            cv.put(x, y, IRON['outline'])
+        elif r > R - 2.6:
+            cv.put(x, y, IRON['ramp'][3] if lit > 0.45 else IRON['ramp'][2] if lit > -0.2 else IRON['ramp'][1])
+        elif r < 1.7:
+            cv.put(x, y, IRON['ramp'][3] if dx + dy < -0.5 else IRON['ramp'][1])     # the hub
+    for k in range(6):                                           # six spokes, straight from hub to rim
+        a = math.pi / 6 + k * math.pi / 3
+        for t in range(4):
+            r = 1.6 + t * (R - 4.0) / 3
+            x, y = int(cx + r * math.cos(a)), int(cy + r * math.sin(a))
+            cv.put(x, y, IRON['ramp'][2] if math.cos(a) * LIGHT[0] + math.sin(a) * LIGHT[1] > 0 else IRON['ramp'][1])
+
+    box = {(x, y) for x in range(1, 18) for y in range(17, 25)}
     for (x, y) in box:
         c = BRICK['ramp'][2] if (x + (y // 2) * 2) % 4 else BRICK['ramp'][1]
         if y % 2 == 1:
             c = BRICK['ramp'][0]
         cv.put(x, y, c)
     outline_shape(cv, box, BRICK)
-    door = {(x, y) for x in range(7, 13) for y in range(19, 24) if not (y == 19 and x in (7, 12))}
+    door = {(x, y) for x in range(6, 12) for y in range(19, 24) if not (y == 19 and x in (6, 11))}
     for (x, y) in door:
-        cv.put(x, y, EMBER[3] if y == 23 and 8 < x < 11 else EMBER[2] if y > 21 else EMBER[1] if y > 20 else EMBER[0])
-    stack = {(x, y) for x in range(3, 6) for y in range(0, 10)}
+        cv.put(x, y, EMBER[3] if y == 23 and 7 < x < 10 else EMBER[2] if y > 21 else EMBER[1] if y > 20 else EMBER[0])
+    for x in range(5, 13):
+        cv.put(x, 18, IRON['ramp'][1] if 5 < x < 12 else IRON['outline'])          # the door's iron frame
+    stack = {(x, y) for x in range(2, 6) for y in range(1, 10)} | {(x, 0) for x in range(1, 7)}
     for (x, y) in stack:
-        cv.put(x, y, STEEL['ramp'][2] if x == 3 else STEEL['ramp'][1])
-    outline_shape(cv, stack, STEEL)
-    boiler = {(x, y) for x in range(2, 20) for y in range(9, 17) if not ((x in (2, 19)) and y in (9, 16))}
+        cv.put(x, y, BOILER['ramp'][3] if x == 2 else BOILER['ramp'][2] if x == 3 else BOILER['ramp'][1])
+    for y in (3, 6):
+        for x in range(2, 6):
+            cv.put(x, y, BOILER['ramp'][0])                                         # bands
+    outline_shape(cv, stack, BOILER)
+    boiler = {(x, y) for x in range(2, 18) for y in range(9, 17) if not ((x in (2, 17)) and y in (9, 16))}
     for (x, y) in boiler:
-        c = STEEL['ramp'][-1] if y == 10 else STEEL['ramp'][3] if y < 12 else STEEL['ramp'][2] if y < 15 else STEEL['ramp'][1]
-        if x in (6, 12, 17) and y % 2 == 1:
-            c = STEEL['ramp'][-1]                             # rivets
+        c = BOILER['ramp'][4] if y == 10 and x < 10 else BOILER['ramp'][3] if y < 12 else BOILER['ramp'][2] if y < 15 else BOILER['ramp'][1]
+        if x in (7, 12):
+            c = BOILER['ramp'][0]                                                   # plate seams
         cv.put(x, y, c)
-    outline_shape(cv, boiler, STEEL)
-    dome = {(x, y) for x in range(12, 16) for y in range(7, 9)}
+    for y in range(10, 16):
+        cv.put(16, y, BOILER['ramp'][1])                                            # the end plate, in shade
+    rivets = [(x, y) for x in (6, 8, 11, 13) for y in (11, 13, 15)]
+    for (x, y) in rivets:
+        cv.put(x, y, BOILER['ramp'][4] if y < 13 else BOILER['ramp'][3])
+    outline_shape(cv, boiler, BOILER)
+    dome = {(x, y) for x in range(13, 17) for y in range(6, 9)} - {(13, 6), (16, 6)}
     for (x, y) in dome:
-        cv.put(x, y, STEEL['ramp'][3])
-    outline_shape(cv, dome, STEEL)
-    cyl = {(x, y) for x in range(19, 23) for y in range(12, 17)}
+        cv.put(x, y, BRONZE['ramp'][3] if x < 15 and y < 8 else BRONZE['ramp'][2] if y < 8 else BRONZE['ramp'][1])
+    outline_shape(cv, dome, BRONZE)
+    cyl = {(x, y) for x in range(17, 21) for y in range(12, 17)}
     for (x, y) in cyl:
-        cv.put(x, y, IRON['ramp'][2] if y < 14 else IRON['ramp'][1])
+        cv.put(x, y, IRON['ramp'][3] if y == 12 else IRON['ramp'][2] if y < 15 else IRON['ramp'][1])
+    for y in range(12, 17):
+        cv.put(19, y, IRON['ramp'][0])                                              # the gland
     outline_shape(cv, cyl, IRON)
-    cx, cy = 26, 17
-    for (x, y) in ellipse_cells(cx, cy, 6, 6, 32, 26):
-        r = math.hypot(x + .5 - cx, y + .5 - cy)
-        if r > 5.2:
-            cv.put(x, y, IRON['outline'] if y > cy else IRON['ramp'][1])
-        elif r > 3.8:
-            cv.put(x, y, IRON['ramp'][3] if y < cy - 1 else IRON['ramp'][2] if y < cy + 2 else IRON['ramp'][1])
-        elif r < 1.4 or abs(x + .5 - cx - (y + .5 - cy)) < .8 or abs(x + .5 - cx + (y + .5 - cy)) < .8:
-            cv.put(x, y, IRON['ramp'][2] if y < cy else IRON['ramp'][1])     # hub and four spokes
-    for x in range(22, cx + 1):
-        cv.put(x, 14, IRON['ramp'][-1])                        # piston rod
+    for x in range(21, 27):
+        cv.put(x, 14, BOILER['ramp'][4]); cv.put(x, 15, IRON['ramp'][0])         # piston rod to the crank
+    cv.put(26, 15, IRON['ramp'][3])
+    grime(cv, 103, 0.22)
+    soot(cv, 3.5, 4, 5, 2.5, 0.5, 4)                             # the stack's mouth
+    soot(cv, 9, 17, 5, 3, 0.35, 8)                               # above the fire door
+    rust_streaks(cv, [(x, y) for (x, y) in rivets if noise(x, y, 11) > 0.4] + [(7, 15), (12, 15)], 2)
     return cv
 
 
@@ -1144,13 +1264,17 @@ def engine_kit():
         cv.put(x, 12, WOOD['ramp'][3]); cv.put(x, 13, WOOD['ramp'][1]); cv.put(x, 14, WOOD['ramp'][0])
     drum = {(x, y) for x in range(2, 14) for y in range(4, 12) if not ((x in (2, 13)) and y in (4, 11))}
     for (x, y) in drum:
-        c = STEEL['ramp'][-1] if y == 5 else STEEL['ramp'][3] if y < 7 else STEEL['ramp'][2] if y < 10 else STEEL['ramp'][1]
-        if x == 4 and y % 2:
-            c = STEEL['ramp'][-1]
+        c = BOILER['ramp'][4] if y == 5 and x < 9 else BOILER['ramp'][3] if y < 7 else BOILER['ramp'][2] if y < 10 else BOILER['ramp'][1]
+        if x == 5:
+            c = BOILER['ramp'][0]                                                   # a plate seam
         cv.put(x, y, c)
-    outline_shape(cv, drum, STEEL)
+    for y in (6, 8, 10):
+        cv.put(4, y, BOILER['ramp'][4] if y < 8 else BOILER['ramp'][3])              # rivets
+    outline_shape(cv, drum, BOILER)
     for y in range(4, 12):
-        cv.put(13, y, STEEL['ramp'][1] if y > 5 else STEEL['ramp'][2])          # end cap
+        cv.put(13, y, BOILER['ramp'][1] if y > 5 else BOILER['ramp'][2])            # end cap
+    grime(cv, 111, 0.2)
+    rust_streaks(cv, [(4, 6), (4, 8)], 2)
     lash(cv, (7, 11), 4, 12)
     return cv
 
@@ -1175,7 +1299,7 @@ def furnace_kit():
 
 # ------------------------------------------------------------------ build
 
-TOOLS = ('stone_axe', 'bronze_axe', 'stone_hammer', 'sickle', 'hoe', 'steel_axe', 'bronze_pick')
+TOOLS = ('stone_axe', 'bronze_axe', 'stone_hammer', 'sickle', 'hoe', 'steel_axe', 'bronze_pick', 'steel_pick')
 
 
 def build():

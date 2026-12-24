@@ -137,6 +137,7 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/blend/shaft.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/steel_axe.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/bronze_pick.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/steel_pick.png` | Claude, drawn by code: the tool drawer in `tools/character_art.py`, laid out by `tools/tech_art.py`; no source image | 2026-12-23 |
 
 ## Sounds (CC0, public domain)
 

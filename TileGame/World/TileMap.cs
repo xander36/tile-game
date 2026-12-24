@@ -29,6 +29,10 @@ public class TileMap
         Terrain = terrain ?? new QuarterTerrain(Width, Height);
     }
 
+    // A cliff face: rock seen from the front, with open ground below it (where stone is quarried).
+    public bool IsCliffFace(int tileX, int tileY) =>
+        tileX >= 0 && tileY >= 0 && tileX < Width && tileY < Height && _layer1[tileY, tileX] == 'M';
+
     // Walls (layer 1) are where terrain can't be painted.
     public bool IsWall(int tileX, int tileY) =>
         tileX < 0 || tileY < 0 || tileX >= Width || tileY >= Height ||

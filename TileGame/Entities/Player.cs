@@ -36,7 +36,7 @@ public class Player : Creature, IActor
 
     private readonly Texture2D _sheet;
     private readonly Texture2D _liftingSheet;
-    private Direction _facing = Direction.South;
+    protected Direction _facing = Direction.South;
     private int _animFrame;
     private float _animTimer;
     private float _turnTimer;
@@ -196,6 +196,8 @@ public class Player : Creature, IActor
         Walk(dir, map, dt, objects);
     }
 
+    private float _pushing;
+
     // One frame of walking toward `dir` (null = stand). Shared by keyboard and villager brains.
     protected void Walk(Direction? dir, TileMap map, float dt, WorldObjectMap objects)
     {
@@ -244,7 +246,23 @@ public class Player : Creature, IActor
         }
 
         var from = RoundToNearestTile(Position);
-        if (TryStartStep(DirectionVectorFor(_facing), map, objects))
+        bool squeeze = false;
+        // Pushing against a villager who stands in the way: after a moment they make way, stepping
+        // aside if they can, or squeezing past (the two swap places) in a one-tile pass.
+        if (this is not Villager && !IsMoving)
+        {
+            var dv = DirectionVectorFor(_facing);
+            var ahead = new Point((int)MathF.Round(Position.X / TileMap.TileSize + dv.X), (int)MathF.Round(Position.Y / TileMap.TileSize + dv.Y));
+            if (Entity.BodyOn(ahead.X, ahead.Y, this) is Villager v && !v.IsMoving)
+            {
+                if ((_pushing += dt) < 0.35f) { _animFrame = 0; return; }
+                _pushing = 0;
+                var me = new Point((int)MathF.Round(Position.X / TileMap.TileSize), (int)MathF.Round(Position.Y / TileMap.TileSize));
+                squeeze = !v.MakeWay(map, objects, me);
+            }
+            else _pushing = 0;
+        }
+        if (TryStartStep(DirectionVectorFor(_facing), map, objects, squeeze))
         {
             TrailPosition = from;
             _committedToDirection = true;

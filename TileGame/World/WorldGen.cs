@@ -95,6 +95,7 @@ public static class WorldGen
             dist = Distances(spawn, (x, y) => Walk(x, y));
             Locks();
             Populate();
+            Unseal();
             if (world.Thickets == 0 || world.Rockfalls == 0) { why = "no gates"; return null; }
             if (Check() is { } bad) { why = bad; return null; }
             why = null;
@@ -497,7 +498,7 @@ public static class WorldGen
             }
             Scatter('B', 6, p => CliffFoot(p) && S(p) > 0.2, 4);
             Ore('C', 3, 1, 0.25);
-            Ore('N', 2, 1, 0.35);
+            Ore('N', 3, 1, 0.35);
             Ore('A', 3, 2, 0.5);
             Ore('I', 3, 2, 0.6);
         }
@@ -506,6 +507,49 @@ public static class WorldGen
         {
             for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (!Walk(p.X + dx, p.Y + dy) || g[p.X + dx, p.Y + dy] == C.Sand) return false;
             return true;
+        }
+
+        // Trees grow where they like, and sometimes in a ring round an ore or a clay bank. Felling
+        // through (chop, then grub out the stump) works but reads as a dead end, so: the fewest
+        // trees between the start and each thing you'll need are taken out. Gates (thicket,
+        // rockfall) count as open here; they're opened with tools, on purpose.
+        private void Unseal()
+        {
+            const string needed = "CNAIYOBSFK";
+            bool Solid(char c) => c is 'C' or 'N' or 'A' or 'I' or 'B';
+            var cost = new int[W, H];
+            var from = new Point[W, H];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) cost[x, y] = int.MaxValue;
+            var dq = new LinkedList<Point>();
+            cost[spawn.X, spawn.Y] = 0;
+            dq.AddFirst(spawn);
+            while (dq.Count > 0)
+            {
+                var c = dq.First.Value; dq.RemoveFirst();
+                foreach (var d in Four)
+                {
+                    var n = new Point(c.X + d.X, c.Y + d.Y);
+                    if (!Walk(n.X, n.Y) || Solid(obj[n.X, n.Y])) continue;
+                    int step = obj[n.X, n.Y] == 'T' ? 1 : 0;
+                    if (cost[c.X, c.Y] + step >= cost[n.X, n.Y]) continue;
+                    cost[n.X, n.Y] = cost[c.X, c.Y] + step;
+                    from[n.X, n.Y] = c;
+                    if (step == 0) dq.AddFirst(n); else dq.AddLast(n);
+                }
+            }
+            int felled = 0;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    if (needed.IndexOf(obj[x, y]) < 0) continue;
+                    // stand beside a solid thing, or on a loose one
+                    var spots = Solid(obj[x, y]) ? Four.Select(d => new Point(x + d.X, y + d.Y)).Where(p => In(p.X, p.Y)) : new[] { new Point(x, y) };
+                    var best = spots.OrderBy(p => cost[p.X, p.Y]).First();
+                    if (cost[best.X, best.Y] == 0 || cost[best.X, best.Y] == int.MaxValue) continue;
+                    for (var p = best; p != spawn; p = from[p.X, p.Y])
+                        if (obj[p.X, p.Y] == 'T') { obj[p.X, p.Y] = '\0'; cost[p.X, p.Y] = 0; felled++; }
+                }
+            if (felled > 0) world.Notes.Add($"{felled} trees cleared so nothing is walled in");
         }
 
         // ---------------------------------------------------------------- lock and key
@@ -550,7 +594,7 @@ public static class WorldGen
             var need = new (char C, int N, string What)[]
             {
                 ('T', 24, "trees"), ('G', 30, "tall grass"), ('K', 4, "wild grain"), ('H', 4, "beasts"), ('Y', 3, "clay"),
-                ('E', 3, "reeds"), ('C', 2, "copper"), ('N', 1, "tin"), ('A', 2, "coal"), ('I', 2, "iron"),
+                ('E', 3, "reeds"), ('C', 2, "copper"), ('N', 2, "tin"), ('A', 2, "coal"), ('I', 2, "iron"),
             };
             foreach (var (c, n, what) in need)
                 if (Count(r2, c) < n) return $"too little {what}";

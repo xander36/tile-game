@@ -18,21 +18,11 @@ namespace TileGame.Dev;
 // Layout (the meadow between the grass patch and the woods, either side of the old path):
 //   table (14,14), loom where the table puts it, huts north of the path at (17,14) and (20,14)
 //   and south at (17,17) and (14,17), the storage shed at (9,14), a field at (9..10, 16..17).
-public sealed class FromScratch
+public sealed class FromScratch : ScriptBot
 {
-    private readonly Func<SceneState> _scene;
-    private readonly Player _p;
-    private readonly Func<double> _time;
-    private double _clock => _time();
+    public FromScratch(Func<SceneState> scene, Player player, Func<double> time) : base(scene, player, time) { }
+    protected override string Tag => "scratch";
 
-    public FromScratch(Func<SceneState> scene, Player player, Func<double> time) { _scene = scene; _p = player; _time = time; }
-
-    private TileMap Map => _scene().Map;
-    private WorldObjectMap Obj => _scene().Objects;
-    private List<Villager> Folk => _scene().Villagers;
-    private Point Me => new((int)MathF.Round(_p.Position.X / TileMap.TileSize), (int)MathF.Round(_p.Position.Y / TileMap.TileSize));
-    private WorldObjectType? Held => _p.Held?.Type;
-    private int HeldCount => _p.Held?.Count ?? 0;
 
     private static readonly Point Table = new(14, 14);
     private static readonly Point[] Huts = { new(17, 14), new(20, 14), new(17, 17), new(14, 17) };
@@ -40,10 +30,7 @@ public sealed class FromScratch
     private static readonly Point[] Field = { new(9, 16), new(10, 16), new(9, 17), new(10, 17) };
     private static readonly Rectangle GrassPatch = new(8, 9, 7, 6);          // where fiber is cut (x 8..14, y 9..14)
 
-    private static readonly Point[] Dirs = { new(0, 1), new(1, 0), new(0, -1), new(-1, 0) };
 
-    // Tiles kept clear of dropped things: footprints to come, the field, and the path through.
-    private readonly HashSet<Point> _keep = new();
 
     public IEnumerable<string> Run()
     {
@@ -180,39 +167,7 @@ public sealed class FromScratch
         foreach (var l in Drop()) yield return l;
     }
 
-    // Puts a station on the named plan (empty-handed: SWITCH TO steps through them) and fills it.
-    private IEnumerable<string> Make(Point station, string plan)
-    {
-        var o = At(station);
-        if (o == null) { Warn($"no station at {station}"); yield break; }
-        for (int i = 0; i < 16 && Interactions.CurrentRecipe(o).Name != plan; i++)
-        {
-            foreach (var l in Drop()) yield return l;
-            foreach (var l in Use(station, "SWITCH TO")) yield return l;
-        }
-        if (Interactions.CurrentRecipe(o).Name != plan) { Warn($"could not set {plan}"); yield break; }
-        foreach (var l in Fill(station)) yield return l;
-    }
-
-    // Brings each thing the station's plan still needs until it makes its output.
-    private IEnumerable<string> Fill(Point station)
-    {
-        var o = At(station);
-        var rec = Interactions.CurrentRecipe(o);
-        int before = Count(rec.Out);
-        for (int guard = 0; guard < 30 && Count(rec.Out) <= before; guard++)
-        {
-            var need = rec.In.Select(s => (s.Type, N: s.Count - o.CountOf(s.Type))).FirstOrDefault(s => s.N > 0);
-            if (need.N <= 0) yield break;
-            foreach (var l in Hold(need.Type, Math.Min(need.N, GameData.Info(need.Type).Stack))) yield return l;
-            if (Held != need.Type) { Warn($"couldn't get {need.Type} for {rec.Name}"); yield break; }
-            foreach (var l in Use(station, "DEPOSIT")) yield return l;
-            if (Held != null) foreach (var l in Drop()) yield return l;     // boards left over
-        }
-    }
-
-    // Gets n of a thing into the hand, from loose ones lying about, making more where it must.
-    private IEnumerable<string> Hold(WorldObjectType t, int n)
+    protected override IEnumerable<string> Hold(WorldObjectType t, int n)
     {
         for (int guard = 0; guard < 20; guard++)
         {
@@ -354,165 +309,9 @@ public sealed class FromScratch
         Console.Error.WriteLine($"scratch: t={_clock:0}s; boards loose {Count(WorldObjectType.BoardStack)}, in sheds {Obj.AllObjects().Where(p => p.Obj.Type == WorldObjectType.StorageShed).Sum(p => p.Obj.CountOf(WorldObjectType.BoardStack))}");
     }
 
-    // ------------------------------------------------------------------ moving and doing
-
-    private static IEnumerable<string> L(params string[] lines) => lines;
-
-    private IEnumerable<string> Take(WorldObjectType t)
-    {
-        if (Held == t) yield break;
-        foreach (var l in Drop()) yield return l;
-        if (Nearest(t) is not { } at) { Warn($"no {t} to take"); yield break; }
-        foreach (var l in Use(at, "PICK UP")) yield return l;
-        // Someone else (a hauler) may have got there first; that's not a fault.
-        if (Held != t && Has(at, t)) Warn($"took {Held} not {t}");
-    }
-
-    // Lifts a station from wherever it was made and sets it down at dest (standing on `from` side).
-    private IEnumerable<string> Relocate(WorldObjectType t, Point dest, char from)
-    {
-        var at = Obj.AllObjects().Where(p => p.Obj.Type == t).Select(p => new Point(p.X, p.Y)).FirstOrDefault();
-        if (at == dest || at == default) yield break;
-        foreach (var l in Drop()) yield return l;
-        foreach (var l in Use(at, "LIFT")) yield return l;
-        if (Held != t) { Warn($"couldn't lift {t}"); yield break; }
-        foreach (var l in Use(dest, "DROP", from: from)) yield return l;
-    }
-
-    // Puts the held thing down beside you, never on a kept tile. Something that blocks (boards, a
-    // kit) goes only where it leaves open ground round it and a way out for you, so piles never
-    // wall anyone in.
-    private IEnumerable<string> Drop()
-    {
-        if (Held == null) yield break;
-        var me = Me;
-        bool blocks = GameData.Info(Held.Value).Blocking;
-        foreach (var (d, c) in new[] { (new Point(0, 1), 'S'), (new Point(1, 0), 'E'), (new Point(0, -1), 'N'), (new Point(-1, 0), 'W') })
-        {
-            var t = me + d;
-            if (!Free(t) || _keep.Contains(t)) continue;
-            if (blocks && (Dirs.Count(k => Open(t + k) && t + k != me) < 3 || Dirs.Count(k => Open(me + k) && me + k != t) < 2)) continue;
-            yield return $"face {c}";
-            yield return "act DROP";
-            yield break;
-        }
-        // Nowhere good here: step to a tile that has a good side, and try again.
-        var spot = Nearest(p => p != me && Open(p) && !_keep.Contains(p) && Dirs.Any(k => Free(p + k) && !_keep.Contains(p + k)
-                         && (!blocks || Dirs.Count(j => Open(p + k + j) && p + k + j != p) >= 3)), standOn: true);
-        if (spot == null) { Warn("nowhere to drop"); yield break; }
-        yield return $"goto {spot.Value.X} {spot.Value.Y}";
-        if (Me == spot.Value) foreach (var l in Drop()) yield return l;
-    }
-
-    private bool Open(Point t) => !Map.IsSolid(t.X, t.Y) && !Obj.IsSolid(t.X, t.Y);
-
-    // Open ground a thing can be put on: nothing there, no body, no field or laid floor, and not
-    // grass still to be cut or grain still to be picked.
-    private bool Free(Point t)
-    {
-        if (Map.IsSolid(t.X, t.Y) || Obj.GetAll(t.X, t.Y).Count > 0 || Entity.BodyAt(t.X, t.Y, _p)) return false;
-        var f = Obj.Floor(t.X, t.Y);
-        return f == null || f.Info.Natural && f.Type != WorldObjectType.TallGrass && f.Type != WorldObjectType.WildGrain;
-    }
-
-    private IEnumerable<string> GoFace(Point at, char dir)
-    {
-        yield return $"goto {at.X} {at.Y} {dir}";
-    }
-
-    // Walk beside a tile and act on it (n presses). fall: stand where a felled tree drops its log
-    // on open ground, away from the village.
-    private IEnumerable<string> Use(Point t, string label, int n = 1, char? from = null, bool fall = false)
-    {
-        var s = Stand(t, from, fall);
-        if (s == null) { Warn($"can't reach {t} to {label}"); yield return "wait 0.3"; yield break; }
-        yield return $"goto {s.Value.At.X} {s.Value.At.Y} {s.Value.Dir}";
-        if (Me != s.Value.At) { Console.Error.WriteLine($"scratch: (didn't get to {s.Value.At} to {label})"); yield break; }
-        yield return $"act {label.Replace(' ', '_')} {n}";
-    }
-
-    private (Point At, char Dir)? Stand(Point t, char? from, bool fall)
-    {
-        var reach = Reach();
-        (Point, char)? best = null;
-        int bestScore = int.MaxValue;
-        foreach (var d in Dirs)
-        {
-            var s = t - d;                         // stand there, facing d
-            char dir = d.X > 0 ? 'E' : d.X < 0 ? 'W' : d.Y > 0 ? 'S' : 'N';
-            char side = d.X > 0 ? 'W' : d.X < 0 ? 'E' : d.Y > 0 ? 'N' : 'S';
-            if (from != null && side != from) continue;
-            if (!reach.TryGetValue(s, out var dist) || Entity.BodyAt(s.X, s.Y, _p) && s != Me) continue;
-            int score = dist;
-            if (fall)
-            {
-                var drop = t + d;
-                if (!Free(drop) || _keep.Contains(drop)) score += 1000;
-            }
-            if (score < bestScore) { bestScore = score; best = (s, dir); }
-        }
-        return best;
-    }
-
-    // Walking distance from the player to every tile reachable on foot.
-    private Dictionary<Point, int> Reach()
-    {
-        var me = Me;
-        var d = new Dictionary<Point, int> { [me] = 0 };
-        var q = new Queue<Point>();
-        q.Enqueue(me);
-        while (q.Count > 0)
-        {
-            var c = q.Dequeue();
-            foreach (var k in Dirs)
-            {
-                var n = c + k;
-                if (d.ContainsKey(n) || Map.IsSolid(n.X, n.Y) || Obj.IsSolid(n.X, n.Y)) continue;
-                d[n] = d[c] + 1;
-                q.Enqueue(n);
-            }
-        }
-        return d;
-    }
-
-    // ------------------------------------------------------------------ looking
-
-    private WorldObject At(Point p) => Obj.GetAll(p.X, p.Y).FirstOrDefault();
-    private bool Has(Point p, WorldObjectType t) => Obj.GetAll(p.X, p.Y).Any(o => o.Type == t);
-    private int Count(WorldObjectType t) => Obj.AllObjects().Where(p => p.Obj.Type == t).Sum(p => Math.Max(1, p.Obj.Count));
-
     private Point Loom() => Obj.AllObjects().Where(p => p.Obj.Type == WorldObjectType.Loom).Select(p => new Point(p.X, p.Y)).FirstOrDefault();
 
     private Point NearestTree() => Nearest(p => Has(p, WorldObjectType.Tree) && Math.Abs(p.X - 17) + Math.Abs(p.Y - 13) <= 10) ?? Nearest(WorldObjectType.Tree).Value;
 
-    private static IEnumerable<Point> Around(Point c, int r)
-    {
-        for (int dy = -r; dy <= r; dy++)
-            for (int dx = -r; dx <= r; dx++)
-                yield return new Point(c.X + dx, c.Y + dy);
-    }
-
-    // The loose (or standing) thing of a type nearest on foot; things on kept tiles count too.
-    private Point? Nearest(WorldObjectType t) =>
-        Nearest(p => Obj.GetAll(p.X, p.Y).Any(o => o.Type == t && o.Contents.Count == 0 && (o.Info.Pickup == "bare" || o.Info.Pickup == "never" || t == WorldObjectType.HutKit)));
-
-    // The tile matching `ok` with the shortest walk to a tile beside it (or onto it, standOn).
-    private Point? Nearest(Func<Point, bool> ok, bool standOn = false)
-    {
-        var reach = Reach();
-        Point? best = null;
-        int bestD = int.MaxValue;
-        var seen = new HashSet<Point>();
-        foreach (var (c, dist) in reach)
-            foreach (var p in standOn ? new[] { c } : Dirs.Select(d => c + d).ToArray())
-            {
-                if (dist >= bestD || !seen.Add(p) && !standOn) continue;
-                if (ok(p)) { best = p; bestD = dist; }
-            }
-        return best;
-    }
-
-    private int _warnings;
-    private void Warn(string what) { _warnings++; Console.Error.WriteLine($"scratch: {what} (at {Me}, t={_clock:0}s)"); }
 
 }

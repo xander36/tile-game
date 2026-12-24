@@ -5,9 +5,10 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (149 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, swings and falling, bodies, worldgen over 40 seeds; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (150 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, swings and falling, bodies, worldgen over 40 seeds; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
+Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
 
 ## Worlds
 
@@ -16,7 +17,8 @@ experiments): cellular-automaton rock, two ridges splitting it into home, middle
 pockets joined by carved passes, a lake and pond with sand shores. The passes out of home are
 locked by a thicket (CLEAR with an axe) and further out by a rockfall (BREAK with a hammer), so
 the tiers open the map. Wood, flint and grain at home; clay and reeds on the shores; copper and
-tin past the thicket, coal and iron past the rockfall. Every world is checked keys-before-locks
+tin past the thicket, coal and iron past the rockfall. Trees that would wall a resource in are
+cleared (the fewest needed). Every world is checked keys-before-locks
 and rerolled if not. F5 makes the next world. `NP_SEED=n` picks one, `NP_WORLD=map` forces the
 hand-made map (demos and the sim use it by default), `NP_WORLDMAP=out.png` renders the whole
 map and exits, `NP_WORLDTXT=dir` writes it as map text.
@@ -69,8 +71,8 @@ dev line (style, paint brush).
 | 0 | stick + flint -> crude axe; chop tree (3 swings) -> stump + log + stick, the tree falls away from you (stumps regrow); chop log (2 swings) -> boards (count = axe yield); 4 boards -> table |
 | 1 | stone, clay, copper/tin veins, tall grass, reeds, wild grain; stone axe, stone hammer, sickle (same two-item combo, Q picks); twist fiber -> rope (hold); kiln; hoe -> till -> plant -> sprout -> crop -> ripe (watering doubles speed); harvest by hand -> wheat in hand + seeds; REAP with a sickle -> wheat and the crop replants; clay jug (fill at water, water crops, pour into stations); cart (4 bays, slower when loaded); wild beasts graze and wander, rope + beast (hold) -> pack beast: 2 bays, LEAD it (no slowdown) |
 | 2 | beast (shies from a blade or axe; a hit stuns it) -> HUNT (3 swings) -> hide + raw meat; roast meat at the kiln (eat: heals 4); tannery: hide + water (POUR from a jug or skin, or piped) -> 2 leather; loom: 4 fiber -> cloth; waterskin (leather + rope): 3 waterings a fill; hut kit (boards + cloth + rope) -> PITCH a hut; tin, bronze; forge (deposit, then STRIKE); bronze axe, bronze pick; water wheel; storage shed; villagers: a hut standing empty draws a wanderer, who walks in from the map's edge and waits by it; recruit with wheat only with a free hut near (they move in); a tool gives a job: axe = woodcutter, hammer/pick = miner, sickle = farmer; shown any item = hauler (stocks sheds and stations, never carts or beasts); workers stop with "PILE FULL" rather than bury the place in their main output (logs and boards, ore, wheat; the stick a felled tree drops or a boulder's flint just lies about); haulers serve the whole village (18 tiles from home) |
-| 3 | coal seams (hammer), iron veins (bronze pick only); iron ingot (kiln: ore + coal); steel (forge: iron + coal); steel axe (12 boards a log); rail + minecart; sawmill; copper pipes: a run touching water carries it, fills any station that needs water beside it and waters crops beside it |
-| 4 | belts; steam engine (forge: steel + copper): load coal, needs water beside it (open or piped), burns a coal per 12 s; iron shafts carry its power (or a wheel's) along the run to every machine beside it; blast furnace: powered, smelts iron alone |
+| 3 | coal seams (hammer), iron veins (bronze pick only); iron ingot (kiln: ore + coal); steel (forge: iron + coal); steel axe (12 boards a log) and steel pick: a steel edge takes a swing fewer at every job; rail + minecart; sawmill; copper pipes: a run touching water carries it, fills any station that needs water beside it and waters crops beside it |
+| 4 | belts; steam engine (forge: steel + copper): load coal, needs water beside it (open or piped), burns a coal per 60 s; iron shafts carry its power (or a wheel's) along the run to every machine beside it; blast furnace: powered, smelts iron alone |
 
 Also: gather loose stackables onto the stack in hand (STACK, e.g. coal); stations with many plans
 offer SWITCH TO next and BACK TO previous; anything that can't be done yet shows dimmed with why
@@ -100,6 +102,38 @@ building: face any part of it, and belts, shafts, pipes and water count along an
 output comes out along its sides, onto a belt leading away if there is one. In `game.json`:
 `"size": [w, h]` and `"kit"` on the structure, `"builds"` on the kit.
 
+## Renewal
+
+Nothing the tree needs runs out for good. A mined-out vein regrows to what it was (150 s); tin
+veins give 3. Trees and boulders come back where the world first had them, out of sight and never
+on built or laid ground. Clay is DUG with a hoe from any bare shore, stone QUARRIED with a hammer
+from a cliff face (stand below it, facing up). Rail, belt, pipe and shaft stacks can be dropped.
+
+Nothing walls the player in. A blocking output (a kiln, a cart, a log, a kit) never lands where it
+would cut the player off from ground they can reach, and a station's never leaves a station or
+holder with fewer than two open sides; trees, boulders and beasts never come back on such a tile
+either. Beasts move on out of passes and gaps (and out of any spot where they'd stand between the
+player and some ground) and make their home on open ground. Villagers with nothing to do step out
+of passes and dead ends; push against one that stands in your way and after a moment they step
+aside, or the two of you squeeze past each other in a one-tile pass.
+
+## Playtesting
+
+`NP_SCRIPT=play NP_SEED=n NP_FAST=1` runs `Dev/Playthrough.cs`: a bot that plays all 39 goals on
+a generated world with the real controls, reading what to do from `game.json` (rules, station
+plans, kits) rather than a script, and prints each goal's game time. Like a player, it moves a
+wheel that got built in, runs a shaft on to find room, and chops, breaks or hunts its way through
+to a tool or vein that got cut off. `tools/playtest.sh [seeds]` runs seeds 1-12 (four at a time,
+about a minute and a half) and tabulates goals reached, time and where it got stuck. Seeds 1-24
+all reach the blast furnace and smelt. A full run is about 27-48 minutes of game time (kiln ~1
+min, forge ~7, steel ~21, blast furnace ~35).
+
+Digging into a failed run: `NP_TRACE_BLOCK=1` says what stands in the way when the bot can't reach
+something (with a local map, and the whole map with reachable ground marked when it goes round in
+circles); `NP_WATCH=x,y[,r]` reports everything done at or appearing within r of a tile, and by
+whom; `NP_TRACE_SITE=1` shows why sites for big structures were turned down; `NP_PROF=1` reports
+time per part of the update when a script ends.
+
 ## Checking graphics
 
 - `NP_GFXCHECK=1` reports at exit: HUD boxes overlapping or off screen, loose items crowding
@@ -125,4 +159,6 @@ output comes out along its sides, onto a belt leading away if there is one. In `
 - Tier 5 (generators, power lines, drones): the doc's own advice is to decide the ceiling first.
 - "Assign route" UI: minecarts take the only line they're on.
 - Specialists that improve with time; thirst/hunger (food only heals for now).
-- New things have blend art only; ARC style borrows it.
+- New things have blend art only; ARC style borrows it. Machines are weathered like the rest of
+  the world (soot, grime, rust runs, coursed stone: `grime`, `soot`, `rust_streaks`, `masonry` in
+  `tools/tech_art.py`).

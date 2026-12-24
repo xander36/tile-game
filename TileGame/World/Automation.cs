@@ -40,11 +40,11 @@ public static class Automation
         }
 
         _beltClock += dt;
-        if (_beltClock >= 0.5f) { _beltClock -= 0.5f; MoveBelts(map, objects); }
-        MoveMinecarts(map, objects, dt);
-        Networks.Tick(map, objects, dt);
-        MoveAnimals(map, objects, dt);
-        Respawn(objects, dt);
+        Dev.Prof.Start("belts"); if (_beltClock >= 0.5f) { _beltClock -= 0.5f; MoveBelts(map, objects); } Dev.Prof.Stop("belts");
+        Dev.Prof.Start("minecarts"); MoveMinecarts(map, objects, dt); Dev.Prof.Stop("minecarts");
+        Dev.Prof.Start("networks"); Networks.Tick(map, objects, dt); Dev.Prof.Stop("networks");
+        Dev.Prof.Start("animals"); MoveAnimals(map, objects, dt); Dev.Prof.Stop("animals");
+        Dev.Prof.Start("respawn"); Respawn(map, objects, dt); Dev.Prof.Stop("respawn");
     }
 
     // ------------------------------------------------------------------ animals
@@ -75,18 +75,33 @@ public static class Automation
                 scared = true;
                 away = (Math.Sign(x - p.X), Math.Sign(y - p.Y));
             }
-            o.Clock -= dt * (scared ? 3f : 1f);
+            // A narrow pass is no place to stand: one there moves on soon and never stops to graze,
+            // so it never corks the only way through for long.
+            // Narrow: a pass, or a tile where it stands between the player and some ground (checked
+            // only when it's about to move: a whole-map look is too dear to take every frame).
+            bool narrow = Narrow(map, objects, x, y);
+            o.Clock -= dt * (scared ? 3f : narrow ? 4f : 1f);
             if (o.Clock > 0) continue;
-            o.Clock = info.Wanders * (0.6f + (float)Rng.NextDouble() * 0.8f);
-            if (!scared && Rng.NextDouble() < 0.35) continue;                    // stand and graze
+            narrow = narrow || Interactions.CutsOff(map, objects, x, y, standing: true);
+            if (!narrow && Narrow(map, objects, o.Home.Value.X, o.Home.Value.Y)) o.Home = new Point(x, y);   // out of the pass: home is here now
+            o.Clock = info.Wanders * (0.6f + (float)Rng.NextDouble() * 0.8f) * (narrow ? 0.25f : 1f);
+            if (!scared && !narrow && Rng.NextDouble() < 0.35) continue;         // stand and graze
 
-            var dirs = new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }.OrderBy(_ => Rng.Next()).ToList();
+            var dirs = new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }.OrderBy(_ => Rng.Next())
+                .OrderBy(d => Narrow(map, objects, x + d.Item1, y + d.Item2) ? 1 : 0).ToList();
+            // In a pass: make for the nearest open ground, however far from home that is.
+            if (narrow && !scared && WayOut(map, objects, x, y) is { } outStep)
+            {
+                dirs.Remove(outStep); dirs.Insert(0, outStep);
+                o.Home = new Point(x + outStep.Item1, y + outStep.Item2);
+            }
             if (scared) dirs = dirs.OrderByDescending(d => d.Item1 * away.Item1 + d.Item2 * away.Item2).ToList();
             int leash = scared ? 7 : 4;
             foreach (var (dx, dy) in dirs)
             {
                 int nx = x + dx, ny = y + dy;
                 if (Math.Abs(nx - o.Home.Value.X) + Math.Abs(ny - o.Home.Value.Y) > leash) continue;
+                if (!scared && !narrow && Narrow(map, objects, nx, ny)) continue;     // never wanders into a pass
                 if (map.IsSolid(nx, ny) || objects.GetAll(nx, ny).Count > 0 || Interactions.Occupied(nx, ny)) continue;
                 if (objects.Floor(nx, ny) is { } f && !f.Info.Natural) continue;     // keeps off fields, rail, belts
                 objects.Remove(x, y, o);
@@ -98,9 +113,34 @@ public static class Automation
         }
     }
 
-    // Natural animals come back: where one was found at the start, a new one turns up a while
-    // after the count of its kind drops (hunted, or haltered into a pack animal) -- never in view
-    // of the player.
+    // The first step toward the nearest tile that isn't narrow (open ground out of a pass).
+    private static (int, int)? WayOut(TileMap map, WorldObjectMap objects, int x, int y)
+    {
+        var first = new Dictionary<(int, int), (int, int)> { [(x, y)] = (0, 0) };
+        var q = new Queue<(int, int)>(new[] { (x, y) });
+        while (q.Count > 0 && first.Count < 200)
+        {
+            var c = q.Dequeue();
+            foreach (var d in new[] { (0, -1), (1, 0), (0, 1), (-1, 0) })
+            {
+                var n = (c.Item1 + d.Item1, c.Item2 + d.Item2);
+                if (first.ContainsKey(n) || map.IsSolid(n.Item1, n.Item2) || objects.IsSolid(n.Item1, n.Item2)) continue;
+                first[n] = c == (x, y) ? d : first[c];
+                if (!Narrow(map, objects, n.Item1, n.Item2)) return first[n];
+                q.Enqueue(n);
+            }
+        }
+        return null;
+    }
+
+    // A tile with open ground on at most two sides: a pass or a gap between things.
+    private static bool Narrow(TileMap map, WorldObjectMap objects, int x, int y) =>
+        new[] { (0, -1), (1, 0), (0, 1), (-1, 0) }.Count(d => !map.IsSolid(x + d.Item1, y + d.Item2)
+            && !objects.GetAll(x + d.Item1, y + d.Item2).Any(o => o.Info.Blocking && o.Info.Wanders == 0)) <= 2;
+
+    // Natural things come back: where one was found at the start, a new one turns up a while
+    // after the count of its kind drops (a beast hunted or haltered, a tree grubbed out, a boulder
+    // broken up) -- never in view of the player, and never on built or laid ground.
     private static readonly List<(WorldObjectType Type, int X, int Y)> Spawners = new();
     private static readonly Dictionary<WorldObjectType, float> RespawnClock = new();
     private static WorldObjectMap _spawnMap;
@@ -113,9 +153,13 @@ public static class Automation
             if (o.IsNatural && o.Info.Respawn > 0) Spawners.Add((o.Type, x, y));
     }
 
-    private static void Respawn(WorldObjectMap objects, float dt)
+    private static float _respawnTick;
+
+    private static void Respawn(TileMap map, WorldObjectMap objects, float dt)
     {
         if (objects != _spawnMap) return;
+        if ((_respawnTick += dt) < 1f) return;                 // a look once a second is plenty
+        dt = _respawnTick; _respawnTick = 0;
         foreach (var group in Spawners.GroupBy(s => s.Type))
         {
             var type = group.Key;
@@ -129,8 +173,11 @@ public static class Automation
             {
                 if (me is { } p && Math.Abs(p.X - x) + Math.Abs(p.Y - y) < 9) continue;
                 if (objects.GetAll(x, y).Count > 0 || Interactions.Occupied(x, y)) continue;
+                if (objects.Floor(x, y) is { } f && !f.Info.Natural) continue;           // not on a field, rail or belt
+                if (Interactions.CutsOff(map, objects, x, y)) continue;                 // never cuts a way off
                 if (objects.TryPlace(x, y, new WorldObject(type, isNatural: true))) { RespawnClock[type] = 0; break; }
             }
+            if (RespawnClock[type] > 0) RespawnClock[type] = GameData.Info(type).Respawn - 1f;   // nowhere yet: look again in a second
         }
     }
 

@@ -18,9 +18,10 @@ public sealed class ObjectInfo
     public string Layer = "item";        // item | floor
     public string Pickup = "bare";       // bare | never | hold_when_empty
     public bool Blocking, Overhead, Natural, Pushable, Hitch, Lays, Field, Light, Faces;
-    public int Stack = 1, Weapon = 1, Yield, Uses, Holder, Bay, Power, Food;
+    public int Stack = 1, Weapon = 1, Yield, Uses, Holder, Bay, Power, Food, Edge;
     public float RegrowAfter, Moves, Wanders, Respawn, Burn;
     public WorldObjectType? RegrowTo, Spent, Gives, Emptied, Fuel;
+    public bool RegrowBack;              // regrows into what it was (a spent vein back into its ore)
     public string Station, Needs, Rides, Net;
     public string Label;                 // display name when the type name reads badly   // Net: "water" (pipe) or "power" (shaft) for laid networks
     public string[] Tags = Array.Empty<string>();
@@ -103,7 +104,7 @@ public static class GameData
             i.Pickup = Str(v, "pickup") ?? i.Pickup;
             i.Blocking = Bool(v, "blocking"); i.Overhead = Bool(v, "overhead"); i.Natural = Bool(v, "natural");
             i.Pushable = Bool(v, "pushable"); i.Hitch = Bool(v, "hitch"); i.Lays = Bool(v, "lays"); i.Field = Bool(v, "field");
-            i.Stack = Int(v, "stack", 1); i.Weapon = Int(v, "weapon", 1); i.Yield = Int(v, "yield");
+            i.Stack = Int(v, "stack", 1); i.Weapon = Int(v, "weapon", 1); i.Yield = Int(v, "yield"); i.Edge = Int(v, "edge");
             i.Uses = Int(v, "uses"); i.Holder = Int(v, "holder"); i.Bay = Int(v, "bay"); i.Power = Int(v, "power");
             i.Food = Int(v, "food");
             i.Light = Bool(v, "light"); i.Faces = Bool(v, "faces");
@@ -124,7 +125,8 @@ public static class GameData
             if (v.TryGetProperty("regrow", out var rg))
             {
                 i.RegrowAfter = (float)rg.GetProperty("after").GetDouble();
-                i.RegrowTo = Parse(rg.GetProperty("becomes").GetString());
+                var becomes = rg.GetProperty("becomes").GetString();
+                if (becomes == "was") i.RegrowBack = true; else i.RegrowTo = Parse(becomes);
             }
             Infos[i.Type] = i;
         }

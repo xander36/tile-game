@@ -22,6 +22,7 @@ public class WorldObject
     public bool Moving;                  // a minecart under way
     public Microsoft.Xna.Framework.Vector2 Slide;   // draw offset while sliding into its tile
     public int Hits;                     // swings taken so far toward a multi-hit rule
+    public WorldObjectType? Was;         // a spent vein: the ore it seeps back into
     public float Clock;                  // animals: time to the next wander step; engines: burn time left
     public Microsoft.Xna.Framework.Point? Home;   // animals stay near where they were born
     public bool On;                      // engines: burning (power on); pipes: carrying water

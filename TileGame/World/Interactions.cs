@@ -46,7 +46,7 @@ public static class Interactions
     public static event Action<WorldObjectType, int, int> Hit;
 
     // Work done with a tool in hand: the actor swings it (Player.Swing ignores empty hands).
-    private static readonly HashSet<string> SwingVerbs = new() { "CHOP", "CUT", "BREAK", "MINE", "HUNT", "TILL", "REAP", "HARVEST", "STRIKE", "GRUB", "CLEAR" };
+    private static readonly HashSet<string> SwingVerbs = new() { "CHOP", "CUT", "BREAK", "MINE", "HUNT", "TILL", "REAP", "HARVEST", "STRIKE", "GRUB", "CLEAR", "DIG", "QUARRY" };
 
     public static List<Option> For(IActor a, TileMap map, WorldObjectMap objects)
     {
@@ -146,7 +146,8 @@ public static class Interactions
             opts.Add(new Option("PICK UP", false, () => { objects.Remove(tx, ty, top); a.Held = new Stack(top.Type, Math.Max(1, top.Count)); },
                 "PICK UP:" + GameData.NameOf(top.Type)));
         }
-        if (held is { } h && !GameData.Info(h.Type).Lays && CanPut(map, objects, tx, ty, h.Type))
+        // (Rail, pipe and the like can be set down as a stack too, not only laid.)
+        if (held is { } h && CanPut(map, objects, tx, ty, h.Type))
         {
             var info = GameData.Info(h.Type);
             bool ok = info.Needs != "water" || NextToWater(map, tx, ty);
@@ -442,6 +443,12 @@ public static class Interactions
                 case "@grass":
                     if (items.Count > 0 || floor != null || map.IsSolid(tx, ty) || map.Terrain.Get(tx, ty) != 0) return;
                     break;
+                case "@cliff":                  // a cliff face, faced from below (where stone is quarried)
+                    if (!map.IsCliffFace(tx, ty) || a.Facing != Direction.North) return;
+                    break;
+                case "@shore":                  // bare sand at the water's edge (where clay is dug)
+                    if (items.Count > 0 || floor != null || !IsShore(map, tx, ty)) return;
+                    break;
                 default:
                     var want = GameData.Parse(rule.Target);
                     target = items.FirstOrDefault(o => o.Type == want);
@@ -466,7 +473,8 @@ public static class Interactions
         var tgt = target;
         bool tgtFloor = targetIsFloor;
         string tag = $"{rule.Verb}:{(rule.Name != null ? rule.Name : rule.Target.TrimStart('@'))}";
-        if (rule.Hits > 1 && tgt != null)
+        int hits = HitsFor(rule, held);
+        if (hits > 1 && tgt != null)
         {
             // Heavy work takes several swings: each press is one hit; the last one does the job.
             opts.Add(new Option(rule.Label, false, () =>
@@ -474,10 +482,10 @@ public static class Interactions
                 tgt.Hits++;
                 tgt.Shake = 0.15f;
                 Hit?.Invoke(tgt.Type, tx, ty);
-                if (tgt.Hits < rule.Hits) return;
+                if (tgt.Hits < hits) return;
                 tgt.Hits = 0;
                 Apply(a, rule, map, objects, tx, ty, tgt, tgtFloor);
-            }, tgt.Hits + 1 < rule.Hits ? "SWING:" + tag : tag, tgt.Hits, rule.Hits));
+            }, tgt.Hits + 1 < hits ? "SWING:" + tag : tag, tgt.Hits, hits));
             return;
         }
         opts.Add(new Option(rule.Label, rule.Hold, () => Apply(a, rule, map, objects, tx, ty, tgt, tgtFloor), tag));
@@ -503,7 +511,7 @@ public static class Interactions
                     break;
                 case "use":
                     if (target.Count <= 0) target.Count = target.Info.Uses;
-                    if (--target.Count <= 0 && target.Info.Spent is { } spent) { target.Type = spent; target.Count = 0; }
+                    if (--target.Count <= 0 && target.Info.Spent is { } spent) { target.Was = target.Type; target.Type = spent; target.Count = 0; target.Timer = 0; }
                     break;
                 case "water":
                     target.Watered = true;
@@ -549,6 +557,68 @@ public static class Interactions
     public static bool IsWater(TileMap map, int x, int y) =>
         map.Terrain != null && map.Terrain.Get(x, y) is int m && m > 0 && QuarterTerrain.Materials[m - 1].Name.Equals("water", StringComparison.OrdinalIgnoreCase);
 
+    // Whether something solid at (x, y) would split the open ground around it: its open sides can
+    // no longer all reach each other nearby (within a few tiles) without passing through it.
+    public static bool Splits(TileMap map, WorldObjectMap objects, int x, int y, int r = 6)
+    {
+        bool Open(int ax, int ay) => (ax, ay) != (x, y) && !map.IsSolid(ax, ay) && !objects.IsSolid(ax, ay);
+        var sides = Neighbours.Select(d => (x + d.Item1, y + d.Item2)).Where(c => Open(c.Item1, c.Item2)).ToList();
+        if (sides.Count <= 1) return false;
+        var seen = new HashSet<(int, int)> { sides[0] };
+        var q = new Queue<(int, int)>(seen);
+        while (q.Count > 0)
+        {
+            var (cx, cy) = q.Dequeue();
+            foreach (var d in Neighbours)
+            {
+                var n = (cx + d.Item1, cy + d.Item2);
+                if (Math.Abs(n.Item1 - x) > r || Math.Abs(n.Item2 - y) > r || seen.Contains(n) || !Open(n.Item1, n.Item2)) continue;
+                seen.Add(n); q.Enqueue(n);
+            }
+        }
+        return sides.Any(c => !seen.Contains(c));
+    }
+
+    // Whether something solid at (x, y) would cut the player off from any ground they can reach now
+    // (a log fallen across a pass, a tree grown back in the only gap). Falls back to the local test
+    // when there's no player to measure from.
+    // standing: something already stands there (a beast) -- would it cut anyone off if it stayed?
+    public static bool CutsOff(TileMap map, WorldObjectMap objects, int x, int y, bool standing = false)
+    {
+        if (Automation.PlayerTile?.Invoke() is not { } from) return !standing && Splits(map, objects, x, y);
+        if (from.X == x && from.Y == y) return !standing;
+        // Cheap first: if its open sides join up close by, it can't cut anything off.
+        if (!Splits(map, objects, x, y, 3)) return false;
+        // Beasts move on: ground behind one still counts as ground the player can get to.
+        bool Open(int ax, int ay) => (standing && ax == x && ay == y) || !map.IsSolid(ax, ay) && !objects.IsSolidStill(ax, ay);
+        if (!Open(x, y)) return false;
+        int Reach(bool block)
+        {
+            var seen = new HashSet<(int, int)> { (from.X, from.Y) };
+            var q = new Queue<(int, int)>(seen);
+            while (q.Count > 0)
+            {
+                var (cx, cy) = q.Dequeue();
+                foreach (var d in Neighbours)
+                {
+                    var n = (cx + d.Item1, cy + d.Item2);
+                    if (seen.Contains(n) || (block && n == (x, y)) || !Open(n.Item1, n.Item2)) continue;
+                    seen.Add(n); q.Enqueue(n);
+                }
+            }
+            return block ? seen.Count : seen.Contains((x, y)) ? seen.Count - 1 : -1;
+        }
+        int before = Reach(false);
+        return before >= 0 && Reach(true) < before;
+    }
+
+    // Swings a job takes with this tool in hand: a better edge (steel) takes fewer, never under one.
+    public static int HitsFor(Rule rule, Stack? held) =>
+        Math.Max(1, rule.Hits - (held is { } h ? GameData.Info(h.Type).Edge : 0));
+
+    public static bool IsShore(TileMap map, int x, int y) =>
+        map.Terrain != null && map.Terrain.Get(x, y) is int m && m > 0 && QuarterTerrain.Materials[m - 1].Name == "SAND" && NextToWater(map, x, y);
+
     public static bool NextToWater(TileMap map, int x, int y) => Neighbours.Any(d => IsWater(map, x + d.Item1, y + d.Item2));
 
     // Puts new things down: on the tile itself when there's room (a station's output, a yield on
@@ -582,12 +652,33 @@ public static class Interactions
             // Pass 0 wants a bare tile (one thing per tile reads cleanly); pass 1 takes any room left.
             bool placed = false;
             var cells = bigCells ?? order.Prepend((0, 0)).ToList();
-            for (int pass = 0; pass < 2 && !placed; pass++)
-            foreach (var (dx, dy) in cells)
+            // A station's blocking output (a kiln, a cart, a kit) never closes off a station or a
+            // holder beside where it lands: it goes further out rather than leave one of them with
+            // fewer than two open sides to walk up to.
+            bool fromStation = info.Blocking && objects.GetAll(tx, ty).Any(o => o.Info.Station != null || o.Info.Holder > 0);
+            bool Hems(int bx, int by) => Neighbours.Any(d =>
+            {
+                int sx = bx + d.Item1, sy = by + d.Item2;
+                if (!objects.GetAll(sx, sy).Any(o => !o.Info.IsBig && (o.Info.Station != null || o.Info.Holder > 0))) return false;
+                return Neighbours.Count(e => (sx + e.Item1, sy + e.Item2) != (bx, by)
+                    && !map.IsSolid(sx + e.Item1, sy + e.Item2) && !objects.IsSolid(sx + e.Item1, sy + e.Item2)) < 2;
+            });
+            // Passes: 0 a bare tile that hems nothing in, 1 any room that hems nothing in, 2 further
+            // out (up to six tiles) where it cuts nobody off, 3 anywhere at all. A finished thing is
+            // never lost for want of room, and never walls the player in if there's any other way.
+            var further = new List<(int, int)>();
+            for (int r = 3; r <= 6; r++)
+                for (int ddy = -r; ddy <= r; ddy++)
+                    for (int ddx = -r; ddx <= r; ddx++)
+                        if (Math.Max(Math.Abs(ddx), Math.Abs(ddy)) == r) further.Add((ddx, ddy));
+            for (int pass = 0; pass < 4 && !placed; pass++)
+            foreach (var (dx, dy) in pass >= 2 ? cells.Concat(further) : cells)
             {
                 int nx = tx + dx, ny = ty + dy;
                 if (map.IsSolid(nx, ny) || Occupied(nx, ny)) continue;
                 if (dx == 0 && dy == 0 && info.Blocking) continue;
+                if (pass < 2 && fromStation && Hems(nx, ny)) continue;
+                if (pass < 3 && info.Blocking && CutsOff(map, objects, nx, ny)) continue;
                 if (pass == 0 && objects.GetAll(nx, ny).Count > 0) continue;
                 var w = new WorldObject(type, each) { Hop = WorldObject.HopTime };
                 if (!objects.TryPlace(nx, ny, w)) continue;

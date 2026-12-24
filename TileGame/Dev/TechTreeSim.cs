@@ -475,6 +475,15 @@ public static class TechTreeSim
         Check(!Labels().Contains("MINE") && Interactions.Hint(_a, _map, _o) == "MINE NEEDS A PICK", "a hammer can't mine iron: the hint says a pick");
         Give(WorldObjectType.BronzePick);
         Check(Do("MINE") && CountAround(6, Y + 1, WorldObjectType.IronOre) == 1, "a bronze pick mines iron ore");
+        {
+            // A steel edge takes a swing fewer than bronze for the same job.
+            var mine = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == "MINE");
+            Give(WorldObjectType.SteelPick);
+            var mineSteel = Interactions.For(_a, _map, _o).FirstOrDefault(o => o.Label == "MINE");
+            Check(mine != null && mineSteel != null && mineSteel.Need == mine.Need - 1 && mineSteel.Need >= 1,
+                $"a steel pick mines iron in fewer swings ({mineSteel?.Need} vs {mine?.Need})");
+            Give(WorldObjectType.BronzePick);
+        }
         _o.TryPlace(10, Y + 1, new WorldObject(WorldObjectType.CoalSeam, isNatural: true));
         Face(10, Y + 1); Give(WorldObjectType.StoneHammer);
         Check(Do("MINE") && CountAround(10, Y + 1, WorldObjectType.Coal) == 1, "a hammer mines coal");
@@ -515,7 +524,7 @@ public static class TechTreeSim
         Check(eng.On && Interactions.Powered(_o, spot.X - 7, ey, WorldObjectType.Sawmill), "fired and beside water, it powers the sawmill down the shaft");
         Tick(5f);
         Check(mill.CountOf(WorldObjectType.Log) == 0, "the sawmill works the log, four tiles from the engine");
-        Tick(26f);
+        Tick(GameData.Info(WorldObjectType.SteamEngine).Burn * 2 - 4f);       // two coal's worth, less the time already run
         Check(!eng.On, "out of coal, the engine stops");
 
         Kits();

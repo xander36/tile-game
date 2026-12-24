@@ -60,11 +60,13 @@ public class WorldObjectMap
         foreach (var (x, y, o) in AllObjects().Concat(AllFloor()).ToList())
         {
             var info = o.Info;
-            if (info.RegrowTo is not { } next) continue;
+            var next = info.RegrowBack ? o.Was : info.RegrowTo;
+            if (next == null) continue;
             o.Timer += dt * (o.Watered ? 2f : 1f);
             if (o.Timer < info.RegrowAfter) continue;
-            o.Type = next;
+            o.Type = next.Value;
             o.Timer = 0f;
+            o.Was = null;
             o.Watered = false;
         }
     }
@@ -147,6 +149,11 @@ public class WorldObjectMap
         if (list.Count == 0) _objects.Remove((x, y));
         return true;
     }
+
+    // Solid for good: as IsSolid, but not counting anything that walks off on its own (a beast).
+    public bool IsSolidStill(int x, int y) =>
+        (_cover.TryGetValue((x, y), out var big) && Blocks(big.Type)) ||
+        (_objects.TryGetValue((x, y), out var list) && list.Any(o => Blocks(o.Type) && o.Info.Wanders <= 0));
 
     public bool IsSolid(int x, int y) =>
         (_cover.TryGetValue((x, y), out var big) && Blocks(big.Type)) ||

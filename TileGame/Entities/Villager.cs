@@ -34,7 +34,7 @@ public class Villager : Player
     private string _want;
     private float _beat;          // a short pause before each action, so you can see it happen
     private float _rethink;
-    private float _blocked;
+    private float _blocked, _idleWait;
 
     public Villager(Vector2 start, Texture2D sheet, Texture2D lifting) : base(start, sheet, lifting)
     {
@@ -158,12 +158,16 @@ public class Villager : Player
         TickSwing(dt);
         if (IsMoving) { Walk(null, map, dt, objects); return; }
 
-        if (_target == null || (_rethink -= dt) <= 0)
+        // Rethink every 1.5 s at work; with nothing to do, look again every half second (not every
+        // frame: planning searches the map).
+        _idleWait -= dt;
+        if ((_target == null && _idleWait <= 0) || (_rethink -= dt) <= 0)
         {
             _rethink = 1.5f;
-            Plan(map, objects);
+            Dev.Prof.Start("villager plan"); Plan(map, objects); Dev.Prof.Stop("villager plan");
+            if (_target == null) _idleWait = 0.5f;
         }
-        if (_target is not { } t) { Walk(null, map, dt, objects); return; }
+        if (_target is not { } t) { Walk(Aside(map, objects), map, dt, objects); return; }
 
         // Adjacent to the target: face it, pause a beat, then take the wanted option.
         if (Math.Abs(t.X - Tile.X) + Math.Abs(t.Y - Tile.Y) == 1)
@@ -174,8 +178,10 @@ public class Villager : Player
             // Work takes time: felling and splitting are slow, picking up and handing over quick.
             if ((_beat += dt) < (Job == Role.Worker ? 1.3f : 0.45f)) return;
             _beat = 0;
+            Dev.Prof.Start("villager act");
             var opt = Interactions.For(this, map, objects).FirstOrDefault(o => !o.Off && o.Label.StartsWith(_want));
             opt?.Do();
+            Dev.Prof.Stop("villager act");
             _target = null; _path = null;
             return;
         }
@@ -195,6 +201,46 @@ public class Villager : Player
         _blocked = 0;
         Walk(step, map, dt, objects);
     }
+
+    // The player is pushing into this villager: step to any open side that isn't theirs (true), or,
+    // with nowhere else to go, step into their tile as they step into this one (false: they squeeze).
+    public bool MakeWay(TileMap map, WorldObjectMap objects, Point from)
+    {
+        foreach (var (d, dir) in new[] { (new Point(0, -1), Direction.North), (new Point(1, 0), Direction.East), (new Point(0, 1), Direction.South), (new Point(-1, 0), Direction.West) }
+                     .OrderBy(p => -(Math.Abs(Tile.X + p.Item1.X - from.X) + Math.Abs(Tile.Y + p.Item1.Y - from.Y))))
+        {
+            var n = Tile + d;
+            if (n == from || map.IsSolid(n.X, n.Y) || objects.IsSolid(n.X, n.Y) || BodyAt(n.X, n.Y, this)) continue;
+            _facing = dir;
+            if (TryStartStep(DirectionVectorFor(dir), map, objects)) { _path = null; _target = null; _rethink = 0.8f; return true; }
+        }
+        var back = from - Tile;
+        _facing = back.X > 0 ? Direction.East : back.X < 0 ? Direction.West : back.Y > 0 ? Direction.South : Direction.North;
+        TryStartStep(DirectionVectorFor(_facing), map, objects, squeeze: true);
+        _path = null; _target = null; _rethink = 0.8f;
+        return false;
+    }
+
+    // With nothing to walk to, don't stand about in a pass or a dead end: step to the neighbouring
+    // tile with the most open ground round it, so nobody has to wait for you to move.
+    private Direction? Aside(TileMap map, WorldObjectMap objects)
+    {
+        bool Open(int x, int y) => !map.IsSolid(x, y) && !objects.IsSolid(x, y);
+        int Sides(int x, int y) => Neighbours.Count(d => Open(x + d.X, y + d.Y));
+        int here = Sides(Tile.X, Tile.Y);
+        if (here > 2) return null;
+        Direction? best = null; int bestSides = here;
+        foreach (var (d, dir) in new[] { (new Point(0, -1), Direction.North), (new Point(1, 0), Direction.East), (new Point(0, 1), Direction.South), (new Point(-1, 0), Direction.West) })
+        {
+            int nx = Tile.X + d.X, ny = Tile.Y + d.Y;
+            if (!Open(nx, ny) || BodyAt(nx, ny, this)) continue;
+            int sides = Sides(nx, ny);
+            if (sides > bestSides) { best = dir; bestSides = sides; }
+        }
+        return best;
+    }
+
+    private static readonly Point[] Neighbours = { new(0, -1), new(1, 0), new(0, 1), new(-1, 0) };
 
     private void Plan(TileMap map, WorldObjectMap objects)
     {

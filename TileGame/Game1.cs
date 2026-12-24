@@ -8,6 +8,7 @@ using TileGame.Core;
 using TileGame.Entities;
 using TileGame.UI;
 using TileGame.World;
+using TileGame.Dev;
 
 namespace TileGame;
 
@@ -97,7 +98,7 @@ public class Game1 : Game
     // NP_SCRIPT=path plays inputs from a file (see Core/InputScript.cs); NP_RECORD=out.mp4 records
     // every frame at a fixed 1/60 s step. Both are dev tools for checking visuals.
     // NP_SCRIPT=scratch plays Dev/FromScratch.cs instead: a village built from a bare world.
-    private InputScript _script = Environment.GetEnvironmentVariable("NP_SCRIPT") is { Length: > 0 } sp && sp != "scratch" ? new InputScript(sp) : null;
+    private InputScript _script = Environment.GetEnvironmentVariable("NP_SCRIPT") is { Length: > 0 } sp && sp != "scratch" && sp != "play" ? new InputScript(sp) : null;
     // NP_RECORD_EVERY=n keeps one frame in n (a time-lapse at n times speed); NP_FAST=1 runs the
     // same fixed steps with no recording and few draws, to check a long script quickly.
     private readonly int _recordEvery = int.TryParse(Environment.GetEnvironmentVariable("NP_RECORD_EVERY"), out var re) && re > 1 ? re : 1;
@@ -221,7 +222,8 @@ public class Game1 : Game
         _hud = new Hud(GraphicsDevice, _heartFullSheet, _heartEmptySheet, _fontSheet);
 
         var worldEnv = Environment.GetEnvironmentVariable("NP_WORLD");
-        bool testMap = worldEnv == "map" || (worldEnv != "gen"
+        bool play = Environment.GetEnvironmentVariable("NP_SCRIPT") == "play";
+        bool testMap = worldEnv == "map" || (worldEnv != "gen" && !play
             && new[] { "NP_DEMO", "NP_SCRIPT", "NP_SIM" }.Any(v => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(v))));
         if (!testMap)
             _worldSeed = int.TryParse(Environment.GetEnvironmentVariable("NP_SEED"), out var seed) ? seed : Environment.TickCount & 0xFFFF;
@@ -235,6 +237,19 @@ public class Game1 : Game
             _currentScene = Scene.Overworld;
             _script = new InputScript(new Dev.FromScratch(() => _scenes[Scene.Overworld], _player, () => _time).Run());
         }
+        // NP_SCRIPT=play: Dev/Playthrough.cs plays every goal on a generated world.
+        if (play)
+        {
+            _currentScene = Scene.Overworld;
+            var bot = new Dev.Playthrough(() => _scenes[Scene.Overworld], _player, () => _time, _goals);
+            _script = new InputScript(bot.Run());
+            double since = 0;
+            _goals.Completed += g =>
+            {
+                Console.Error.WriteLine($"play: goal {_goals.Index}/{Goals.All.Length} {g.Title} at {_time:0}s (+{_time - since:0}s)");
+                since = _time;
+            };
+        }
         if (_script != null)
         {
             _script.CurrentLabel = () => _player.Current?.Label;
@@ -246,7 +261,9 @@ public class Game1 : Game
                 var sc = _scenes[_currentScene];
                 return $"({fx},{fy}) [{string.Join(",", sc.Objects.GetAll(fx, fy).Select(o => o.Type))}] solid={sc.Map.IsSolid(fx, fy)} held={_player.HeldType} body={Entity.BodyAt(fx, fy, _player)}";
             };
-            _script.PathStep = (from, to) =>
+            // Round anyone in the way if there's a way round; if the only way is through a villager,
+            // walk into them (pushing makes them step aside or squeeze past).
+            Point? Step(Point from, Point to, bool bodies)
             {
                 var scene = _scenes[_currentScene];
                 var prev = new Dictionary<Point, Point> { [to] = to };
@@ -259,13 +276,14 @@ public class Game1 : Game
                         var n = c + d;
                         if (prev.ContainsKey(n)) continue;
                         if (n == from) return c;
-                        if (scene.Map.IsSolid(n.X, n.Y) || scene.Objects.IsSolid(n.X, n.Y) || Entity.BodyAt(n.X, n.Y, _player)) continue;
+                        if (scene.Map.IsSolid(n.X, n.Y) || scene.Objects.IsSolid(n.X, n.Y) || bodies && Entity.BodyAt(n.X, n.Y, _player)) continue;
                         prev[n] = c;
                         q.Enqueue(n);
                     }
                 }
                 return null;
-            };
+            }
+            _script.PathStep = (from, to) => Step(from, to, true) ?? Step(from, to, false);
         }
         Interactions.Hit += (t, x, y) => _effects.Swing(t, x, y);
         Sfx.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Content", "sounds"));
@@ -457,8 +475,10 @@ public class Game1 : Game
             foreach (var e in _scenes[_currentScene].Enemies)
                 if (!e.IsDead && (nearest == null || (e.Position - _player.Position).LengthSquared() < nearest.Value.LengthSquared()))
                     nearest = e.Position - _player.Position;
+            Prof.Start("script");
             scripted = _script.Next(dt, tile, _player.IsMoving, nearest);
-            if (_script.Finished && (_scriptTail -= dt) <= 0) Exit();
+            Prof.Stop("script");
+            if (_script.Finished && (_scriptTail -= dt) <= 0) { Prof.Report(); Exit(); }
         }
         _time += dt;
         Sfx.Tick(_time);
@@ -496,16 +516,20 @@ public class Game1 : Game
             }
 
             _player.Update(_input, scene.Map, scene.Enemies, gameTime, scene.Objects);
-            scene.Objects.Tick(dt);
-            Interactions.TickMachines(scene.Map, scene.Objects, dt);
-            Automation.Tick(scene.Map, scene.Objects, dt);
+            Prof.Start("objects"); scene.Objects.Tick(dt); Prof.Stop("objects");
+            Prof.Start("machines"); Interactions.TickMachines(scene.Map, scene.Objects, dt); Prof.Stop("machines");
+            Prof.Start("automation"); Automation.Tick(scene.Map, scene.Objects, dt); Prof.Stop("automation");
 
             foreach (var enemy in scene.Enemies)
                 enemy.Update(_player, scene.Map, gameTime, scene.Objects);
+            Prof.Start("villagers");
             foreach (var v in scene.Villagers)
                 v.Think(scene.Map, scene.Objects, _player, gameTime);
+            Prof.Stop("villagers");
+            Prof.Start("arrivals+goals");
             UpdateArrivals(scene, dt);
             _goals.Update(_player, scene.Objects, dt);
+            Prof.Stop("arrivals+goals");
             if (GfxCheck.Frame % 30 == 0) GfxCheck.CheckCrowding(scene.Objects);
             if (GfxCheck.Frame == 1) GfxCheck.CheckMap(scene.Map.Terrain, scene.Objects);
 
