@@ -160,14 +160,11 @@ public class WorldObjectMap
     // Solid for good: as IsSolid, but not counting anything that walks off on its own (a beast).
     public bool IsSolidStill(int x, int y) =>
         (_cover.TryGetValue((x, y), out var big) && Blocks(big.Type)) ||
-        (_objects.TryGetValue((x, y), out var list) && list.Any(o => BlocksAt(o, x, y) && o.Info.Wanders <= 0));
+        (_objects.TryGetValue((x, y), out var list) && list.Any(o => Blocks(o.Type) && o.Info.Wanders <= 0));
 
     public bool IsSolid(int x, int y) =>
         (_cover.TryGetValue((x, y), out var big) && Blocks(big.Type)) ||
-        (_objects.TryGetValue((x, y), out var list) && list.Any(o => BlocksAt(o, x, y)));
-
-    // A house roof leaning back past its footing is overhead: the ground under it stays open.
-    private bool BlocksAt(WorldObject o, int x, int y) => Blocks(o.Type) && !Houses.Overhang(this, o, x, y);
+        (_objects.TryGetValue((x, y), out var list) && list.Any(o => Blocks(o.Type)));
 
     private SubCell OccupiedMask(int x, int y) =>
         _cover.ContainsKey((x, y)) ? AllCells :
@@ -276,12 +273,6 @@ public class WorldObjectMap
                 if (mask == 0) mask = f.Dir is Direction.North or Direction.South ? 5 : 10;
                 col = mask % 4; row = mask / 4;
             }
-            else if (f.Type == WorldObjectType.Footing)
-            {
-                // Footing joins its neighbours like tilled ground: an open side ends in a kerb.
-                int mask = (IsFootingAt(x, y - 1) ? 1 : 0) | (IsFootingAt(x + 1, y) ? 2 : 0) | (IsFootingAt(x, y + 1) ? 4 : 0) | (IsFootingAt(x - 1, y) ? 8 : 0);
-                col = mask % 4; row = mask / 4;
-            }
             else if (tex.Width >= TileMap.TileSize * 4)
             {
                 col = f.Dir switch { Direction.North => 0, Direction.East => 1, Direction.South => 2, _ => 3 };
@@ -294,7 +285,6 @@ public class WorldObjectMap
     }
 
     private bool IsField(int x, int y) => Floor(x, y) is { } f && f.Info.Field;
-    private bool IsFootingAt(int x, int y) => Floor(x, y)?.Type == WorldObjectType.Footing;
 
     // Neighbour mask N=1 E=2 S=4 W=8 of field tiles around (x, y).
     public int FieldMask(int x, int y) =>

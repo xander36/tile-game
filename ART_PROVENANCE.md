@@ -145,6 +145,12 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/blend/wattle_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
 | `TileGame/Content/objects/blend/plank_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
 | `TileGame/Content/objects/blend/stone_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/bricks.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/brick_wall.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/brick_wall_top.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/wattle_wall_top.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/plank_wall_top.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
+| `TileGame/Content/objects/blend/stone_wall_top.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
 | `TileGame/Content/objects/blend/door_fit.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
 | `TileGame/Content/objects/blend/window_fit.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |
 | `TileGame/Content/objects/blend/workbench.png` | Claude, drawn by code: `tools/house_art.py`; no source image | 2026-12-24 |

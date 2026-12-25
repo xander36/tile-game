@@ -27,7 +27,9 @@ public class WorldObject
     public Microsoft.Xna.Framework.Point? Home;   // animals stay near where they were born
     public bool On;                      // engines: burning (power on); pipes: carrying water
     public float Shake;                  // seconds of hit-shake left
-    public byte Fit;                     // house walls: a door or a window half fitted (Houses.Door...)
+    // A built column (World/Houses.cs): its storeys bottom up ([0]'s wall is Type) and the roof on top.
+    public List<Storey> Storeys;
+    public WorldObjectType? Roof;
     public float Hop;                    // seconds of spawn-hop left (arcs up while it slides in)
     public const float HopTime = 0.35f;
 
@@ -71,4 +73,13 @@ public class WorldObject
             else Contents[i] = new Stack(t, Contents[i].Count - take);
         }
     }
+}
+
+// One storey of a built column: what its wall is made of, and the door or window half fitted on its
+// front face (Houses.None, Door, WinL, WinR).
+public sealed class Storey
+{
+    public WorldObjectType Wall;
+    public byte Fit;
+    public Storey(WorldObjectType wall, byte fit = 0) { Wall = wall; Fit = fit; }
 }

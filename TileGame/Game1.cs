@@ -55,6 +55,7 @@ public class Game1 : Game
     private Texture2D _playerSheet;
     private Texture2D _playerLiftingSheet;
     private Texture2D _doorFit, _windowFit;          // fitted onto a house wall (Houses.Door, WinL/WinR)
+    private readonly Dictionary<WorldObjectType, Texture2D> _capSheets = new();   // a bare wall's top (<wall>_top)
     private Texture2D _fontSheet;
     private Texture2D _heartFullSheet;
     private Texture2D _heartEmptySheet;
@@ -174,6 +175,9 @@ public class Game1 : Game
                 blend[type] = Content.Load<Texture2D>(file);
         }
         _objectSprites = blend;
+        foreach (var type in Enum.GetValues<WorldObjectType>())
+            if (GameData.Info(type).Part == "wall")
+                _capSheets[type] = Content.Load<Texture2D>("objects/blend/" + GameData.NameOf(type) + "_top");
         _doorFit = Content.Load<Texture2D>("objects/blend/door_fit");
         _windowFit = Content.Load<Texture2D>("objects/blend/window_fit");
         _styleVariants = new()
@@ -796,30 +800,35 @@ public class Game1 : Game
     // Tall world objects (trees, logs, stacks, tables), enemies, and the player all occlude
     // each other by how far south (down-screen) they are, so they're collected into one sorted
     // pass rather than the player always drawing on top of trees regardless of position.
-    // A wall or roof piece: the frame its neighbours pick (Houses.Frame), a door or window half
-    // fitted over it, and the eave's shadow along the top of a wall right under a roof.
-    private void AddHousePiece(List<(float SortY, Action Draw)> drawables, WorldObjectMap objects, Vector2 pos, WorldObject obj,
-        Texture2D sheet, List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies)
+    // A built column (World/Houses.cs): each storey's face that shows, a door or window half fitted
+    // over it, then its roof or bare cap on the row above, all drawn up from the column's own tile.
+    // They sort at the column's tile, so they draw over anyone behind it: you walk behind a wall.
+    private void AddColumn(List<(float SortY, Action Draw)> drawables, WorldObjectMap objects, Vector2 pos,
+        List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies)
     {
         const int T = TileMap.TileSize;
         int x = (int)(pos.X / T), y = (int)(pos.Y / T);
-        var (col, row) = Houses.Frame(objects, x, y);
-        var dest = new Rectangle((int)pos.X, (int)pos.Y, T, T);
-        var src = new Rectangle(col * T, row * T, T, T);
-        bool wall = obj.Info.Part == "wall", eave = wall && Houses.UnderEave(objects, x, y);
-        Texture2D fit = null; Rectangle fitSrc = default;
-        if (obj.Fit == Houses.Door) { fit = _doorFit; fitSrc = new Rectangle(0, 0, T, T); }
-        else if (obj.Fit is Houses.WinL or Houses.WinR) { fit = _windowFit; fitSrc = new Rectangle(obj.Fit == Houses.WinL ? 0 : T, 0, T, T); }
-        // A roof draws in front of anyone north of the house's front wall: you walk behind it.
-        float sort = obj.Info.Part == "roof" ? (Houses.FrontRow(objects, x, y) + 1) * T : pos.Y + T;
-        bool veil = bodies.Any(b => sort > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
-        var tint = veil ? Color.White * 0.55f : Color.White;
-        drawables.Add((sort, () =>
+        float sort = pos.Y + T;
+        foreach (var piece in Houses.Pieces(objects, x, y))
         {
-            _spriteBatch.Draw(sheet, dest, src, tint);
-            if (fit != null) _spriteBatch.Draw(fit, dest, fitSrc, tint);
-            if (eave) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, T, 2), Color.Black * (veil ? 0.15f : 0.3f));
-        }));
+            var sheet = piece.Look == Houses.Look.Cap ? _capSheets.GetValueOrDefault(piece.Type)
+                : _objectSprites.GetValueOrDefault(piece.Type);
+            if (sheet == null) continue;
+            var dest = new Rectangle((int)pos.X, (int)pos.Y - piece.Up * T, T, T);
+            var src = new Rectangle(piece.Col * T, piece.Row * T, T, T);
+            Texture2D fit = null; Rectangle fitSrc = default;
+            if (piece.Fit == Houses.Door) { fit = _doorFit; fitSrc = new Rectangle(0, 0, T, T); }
+            else if (piece.Fit is Houses.WinL or Houses.WinR) { fit = _windowFit; fitSrc = new Rectangle(piece.Fit == Houses.WinL ? 0 : T, 0, T, T); }
+            bool veil = bodies.Any(b => sort > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
+            var tint = veil ? Color.White * 0.55f : Color.White;
+            bool shade = piece.Shade;
+            drawables.Add((sort, () =>
+            {
+                _spriteBatch.Draw(sheet, dest, src, tint);
+                if (fit != null) _spriteBatch.Draw(fit, dest, fitSrc, tint);
+                if (shade) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, T, 2), Color.Black * (veil ? 0.15f : 0.3f));
+            }));
+        }
     }
 
     // A toast the moment a house stands complete: "HOUSE 4x3: ROOM FOR 2".
@@ -863,9 +872,9 @@ public class Game1 : Game
             // tile; a taller sprite (e.g. a pine tree) overhangs upward into the tile above
             // instead of being squashed to fit, and the Y-sort key still keys off the tile's
             // base, so the overhang correctly draws in front of whatever's north of it.
-            if (obj.Info.Part != null)
+            if (obj.Storeys != null)
             {
-                AddHousePiece(drawables, scene.Objects, pos, obj, texture, bodies);
+                AddColumn(drawables, scene.Objects, pos, bodies);
                 continue;
             }
             var off = obj.DrawOffset;

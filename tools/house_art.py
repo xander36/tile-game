@@ -9,7 +9,8 @@ short muted ramps, outlines in the object's own colour, weathered rather than cl
 
 Sheets the engine reads specially (columns: left edge, middle, right edge, single tile):
   <material>_roof.png  64x48  rows ridge, slope, eave
-  <material>_wall.png  64x32  rows upper storey, bottom row
+  <material>_wall.png  64x32  rows upper storey, bottom storey (the front face of a column)
+  <material>_wall_top.png 64x64  a bare wall's top: frame = mask of joined sides N1 E2 S4 W8
   door_fit.png         16x16  over a bottom-row wall tile
   window_fit.png       32x16  over two wall tiles side by side (left half, right half)
 Each piece's pattern repeats exactly every tile, so pieces join seamlessly side by side and stacked.
@@ -33,6 +34,8 @@ STRAW = pal('2e2616', '4e4128', '6a5836', '857048', '9c8758', 'b09c6c')     # ol
 SHINGLE = pal('261c16', '3e3028', '554236', '6b5644', '806a54')               # split oak gone silver-brown
 SLATE = pal('1e2228', '2e343c', '3e454e', '4f5761', '626a74', '788089')
 DAUB = pal('3a3024', '625440', '7c6c52', '948468', 'a89a7e')                 # clay daub, limewashed long ago
+BRICK = pal('2a1610', '4a261c', '5e3024', '723c2c', '844a36', '965a44')         # soft red brick, weathered
+MORTAR = (hexc('4a443c'), hexc('5c554b'), hexc('6a6256'))
 FOOT = DRESSED                                                             # a footing of rough stone
 GLASSLESS = (hexc('16120e'), hexc('2a2219'), hexc('3e3226'))               # a dim room behind the opening
 
@@ -187,6 +190,17 @@ def wall_fill(kind, x, y, lower):
         if noise(board, y // 5, 63) > 0.9 and bx in (1, 2):
             c = WOOD['ramp'][0]                               # a knot
         return c
+    if kind == 'brick':
+        # stretcher bond: bricks 8 wide and 4 high (mortar included), staggered by half
+        course = y // 4
+        sx = (x + 4 * (course % 2)) % 8
+        brick = (x + 4 * (course % 2)) // 8
+        if y % 4 == 3 or sx == 7:
+            return MORTAR[1] if noise(x, y, 75) > 0.3 else MORTAR[0]
+        v = 0.5 + 0.35 * (noise(brick, course, 76) - 0.5) + 0.05 * (noise(x, y, 77) - 0.5)
+        if y % 4 == 0:
+            v += 0.12
+        return ramp(BRICK, v)
     # stone: coursed rubble, blocks 8 wide and 4 high, staggered by half
     course = y // 4
     k = y % 4
@@ -215,7 +229,7 @@ def wall_piece(kind, col, lower):
         foot_top = 13
         for y in range(foot_top, T):
             for x in range(T):
-                if kind == 'stone':
+                if kind in ('stone', 'brick'):
                     c = ROCK['ramp'][1] if y == foot_top else ROCK['outline'] if y == T - 1 else ROCK['ramp'][0]
                 else:
                     n = noise(x // 3, y, 81)
@@ -231,25 +245,81 @@ def wall_piece(kind, col, lower):
     # edges: corner posts, or quoins on stone
     def post(x, lit):
         for y in range(T if not lower else 13):
-            if kind == 'stone':
+            if kind in ('stone', 'brick'):
+                Q = DRESSED if kind == 'stone' else BRICK
                 q = (y // 4) % 2
-                c = DRESSED['ramp'][3 if lit else 1] if (q == 0) == (x < 8) else DRESSED['ramp'][2 if lit else 0]
+                c = Q['ramp'][3 if lit else 1] if (q == 0) == (x < 8) else Q['ramp'][2 if lit else 0]
                 if y % 4 == 3:
-                    c = DRESSED['ramp'][0]
-                cv.put(x, y, c); cv.put(x + (1 if x < 8 else -1), y, c if y % 4 != 3 else DRESSED['ramp'][0])
+                    c = Q['ramp'][0] if kind == 'stone' else MORTAR[0]
+                cv.put(x, y, c); cv.put(x + (1 if x < 8 else -1), y, c)
             else:
                 cv.put(x, y, BARK['ramp'][3 if lit else 1])
                 cv.put(x + (1 if x < 8 else -1), y, BARK['ramp'][1 if lit else 0])
     if left:
         post(1, True)
         for y in range(T):
-            cv.put(0, y, (ROCK if kind == 'stone' else BARK)['outline'])
+            cv.put(0, y, EDGE[kind]['outline'])
     if right:
         post(T - 2, False)
         for y in range(T):
-            cv.put(T - 1, y, (ROCK if kind == 'stone' else BARK)['outline'])
+            cv.put(T - 1, y, EDGE[kind]['outline'])
     grime(cv, 91 + col + 4 * lower, 0.14)
     return cv
+
+
+EDGE = {'wattle': BARK, 'plank': BARK, 'stone': ROCK, 'brick': BRICK}
+
+
+def cap_fill(kind, x, y):
+    """The top of a wall seen from above: what's laid along it. Tops face the sky, so they're the
+    lightest part of a wall, flat and low in contrast; the face below it is in its own shade."""
+    if kind == 'wattle':                                      # the timber plate the wall frame ends in
+        v = 0.66 + 0.08 * (noise(x // 6, y // 4, 31) - 0.5) + 0.05 * (noise(x, y, 32) - 0.5)
+        return WOOD['ramp'][2] if y % 8 == 7 else ramp(WOOD, v)
+    if kind == 'plank':                                       # boards laid along the top
+        v = 0.68 + 0.08 * (noise(x // 8, y // 4, 33) - 0.5) + 0.05 * (noise(x, y, 34) - 0.5)
+        return WOOD['ramp'][2] if y % 4 == 3 else ramp(WOOD, v)
+    if kind == 'brick':                                       # bricks on edge, end on, washed pale
+        b = x // 4
+        if x % 4 == 3 or y % 8 == 7:
+            return MORTAR[2]
+        return tone(ramp(BRICK, 0.82 + 0.16 * (noise(b, y // 8, 36) - 0.5)), 1.12)
+    # stone: flat coping slabs
+    sx, sy = x % 8, y % 8
+    if sx == 7 or sy == 7:
+        return DRESSED['ramp'][1]
+    v = 0.8 + 0.14 * (noise(x // 8, y // 8, 37) - 0.5) + 0.04 * (noise(x, y, 38) - 0.5)
+    return ramp(DRESSED, v)
+
+
+def cap_tile(kind, mask):
+    """A bare wall's top. mask: the sides (N1 E2 S4 W8) where it runs on into another top."""
+    cv = Canvas(T, T)
+    e = EDGE[kind]
+    for y in range(T):
+        for x in range(T):
+            cv.put(x, y, cap_fill(kind, x, y))
+    if not mask & 1:                                          # back edge: in shadow, outlined
+        for x in range(T):
+            cv.put(x, 0, e['outline']); cv.put(x, 1, tone(cv.get(x, 1), 0.82))
+    if not mask & 8:                                          # left edge catches the light
+        for y in range(T):
+            cv.put(0, y, e['outline']); cv.put(1, y, tone(cv.get(1, y), 1.18))
+    if not mask & 2:
+        for y in range(T):
+            cv.put(T - 1, y, e['outline']); cv.put(T - 2, y, tone(cv.get(T - 2, y), 0.8))
+    if not mask & 4:                                          # the front arris, where the face begins
+        for x in range(T):
+            cv.put(x, T - 1, tone(cv.get(x, T - 1), 1.25)); cv.put(x, T - 2, tone(cv.get(x, T - 2), 1.08))
+    grime(cv, 60 + mask, 0.12)
+    return cv
+
+
+def cap_sheet(kind):
+    sheet = Image.new('RGBA', (4 * T, 4 * T))
+    for mask in range(16):
+        sheet.alpha_composite(cap_tile(kind, mask).image(), ((mask % 4) * T, (mask // 4) * T))
+    return sheet
 
 
 def wall_sheet(kind):
@@ -437,6 +507,24 @@ def block_stack():
     return cv
 
 
+def brick_stack():
+    """Bricks stacked in three courses, a short one on top."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.6, 7.5, 1.6)
+    cells = set()
+    for (y0, x0, n) in ((10, 1, 3), (6, 1, 3), (2, 3, 2)):
+        for i in range(n):
+            bx = x0 + i * 5
+            for x in range(bx, bx + 4):
+                for y in range(y0, y0 + 4):
+                    c = BRICK['ramp'][-1] if y == y0 else BRICK['ramp'][3 if noise(i, y0, 5) > 0.5 else 2]
+                    if x == bx + 3 or y == y0 + 3:
+                        c = BRICK['ramp'][1]
+                    cv.put(x, y, c); cells.add((x, y))
+    outline_shape(cv, cells, BRICK)
+    return cv
+
+
 def slate_stack():
     """Thin slates stacked flat, each a little off the one under it."""
     cv = Canvas(T, T)
@@ -568,7 +656,9 @@ def build():
         'wattle': wattle_stack().image(), 'thatch': thatch_stack().image(), 'plank_walling': plank_stack().image(),
         'shingles': shingle_stack().image(), 'stone_blocks': block_stack().image(), 'slates': slate_stack().image(),
         'door': door_item().image(), 'window': window_item().image(),
-        'footing': footing_sheet(),
+        'brick_wall': wall_sheet('brick'), 'bricks': brick_stack().image(),
+        'wattle_wall_top': cap_sheet('wattle'), 'plank_wall_top': cap_sheet('plank'),
+        'stone_wall_top': cap_sheet('stone'), 'brick_wall_top': cap_sheet('brick'),
     }
     for name, im in imgs.items():
         im.save(os.path.join(OUT, name + '.png'))

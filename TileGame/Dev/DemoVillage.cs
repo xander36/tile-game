@@ -111,66 +111,60 @@ public static class DemoVillage
         player.Held = new Stack(WorldObjectType.CopperOre);
     }
 
-    // NP_DEMO=houses: the village plus a street of houses built a tile at a time (World/Houses.cs)
-    // in the open north-west, a workbench, and the player holding thatch to build another.
+    // NP_DEMO=houses: the village plus a street of buildings raised a tile at a time (World/Houses.cs)
+    // in the open north-west, a workbench, and the player holding bricks to build more.
     public static void Street(SceneState scene, Player player)
     {
         var o = scene.Objects;
-        for (int y = 1; y <= 8; y++)
-            for (int x = 3; x <= 14; x++) { foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w); o.SetFloor(x, y, null); }
-        // rows top to bottom: R roof, W wall, D wall with a door, L/r a window's two halves
-        void House(int x0, int y0, WorldObjectType roof, WorldObjectType wall, params string[] rows)
+        void Clear(int x, int y) { foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w); o.SetFloor(x, y, null); }
+        for (int y = 1; y <= 9; y++)
+            for (int x = 3; x <= 14; x++) Clear(x, y);
+        // The footprint row by row, back to front: a digit is the column's storeys, '.' open ground.
+        // Fittings go on afterwards with Fit.
+        void Build(int x0, int y0, WorldObjectType wall, WorldObjectType? roof, params string[] rows)
         {
             for (int j = 0; j < rows.Length; j++)
                 for (int i = 0; i < rows[j].Length; i++)
                 {
-                    char c = rows[j][i];
-                    if (c == '.') continue;
-                    int x = x0 + i, y = y0 + j;
-                    foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w);
-                    o.SetFloor(x, y, null);
-                    o.TryPlace(x, y, new WorldObject(c == 'R' ? roof : wall)
-                    {
-                        Fit = c switch { 'D' => Houses.Door, 'L' => Houses.WinL, 'r' => Houses.WinR, _ => Houses.None },
-                    });
+                    if (rows[j][i] == '.') continue;
+                    Clear(x0 + i, y0 + j);
+                    o.TryPlace(x0 + i, y0 + j, Houses.Column(wall, rows[j][i] - '0', roof));
                 }
-            // Footing under each column, all but the top rows of roof that lean back over the ground
-            // (as many as the column's wall is tall).
-            for (int i = 0; i < rows.Max(r => r.Length); i++)
-            {
-                var col = Enumerable.Range(0, rows.Length).Where(j => i < rows[j].Length && rows[j][i] != '.').ToList();
-                int roofs = col.Count(j => rows[j][i] == 'R'), walls = col.Count - roofs, over = Math.Min(roofs, walls);
-                foreach (int j in col.Skip(over)) o.SetFloor(x0 + i, y0 + j, new WorldObject(WorldObjectType.Footing));
-            }
-            o.Touch();
         }
-        House(3, 4, WorldObjectType.ThatchRoof, WorldObjectType.WattleWall, "RRR", "RRR", "WDW");
-        House(7, 1, WorldObjectType.ShingleRoof, WorldObjectType.PlankWall, "RRRRR", "RRRRR", "RRRRR", "WLrWW", "WLrDW");
-        House(21, 1, WorldObjectType.SlateRoof, WorldObjectType.StoneWall, "RRRRRR..", "RRRRRR..", "RRRRRRRR", "WDLrWRRR", ".....WDW");
+        void Fit(int x, int y, int storey, byte fit) => Houses.PieceAt(o, x, y).Storeys[storey].Fit = fit;
+        void Window(int x, int y, int storey) { Fit(x, y, storey, Houses.WinL); Fit(x + 1, y, storey, Houses.WinR); }
+
+        Build(3, 5, WorldObjectType.WattleWall, WorldObjectType.ThatchRoof, "111", "111");
+        o.Touch(); Fit(4, 6, 0, Houses.Door);
+        Build(7, 3, WorldObjectType.PlankWall, WorldObjectType.ShingleRoof, "22222", "22222", "22222");
+        o.Touch(); Fit(10, 5, 0, Houses.Door); Window(8, 5, 0); Window(8, 5, 1);
+        // A brick garden wall with a taller gate pier, and a stone tower on its own.
+        Build(3, 8, WorldObjectType.BrickWall, null, "11112");
+        Build(13, 4, WorldObjectType.StoneWall, null, "3");
+        // Out east: a stone house two storeys high with a one-storey wing in front.
+        Build(21, 2, WorldObjectType.StoneWall, WorldObjectType.SlateRoof, "222222", "222222", "....111");
+        o.Touch(); Fit(22, 3, 0, Houses.Door); Window(23, 3, 1);
         o.TryPlace(13, 7, new WorldObject(WorldObjectType.Workbench));
-        player.WarpTo(new Vector2(6 * 16, 8 * 16));
-        player.Held = new Stack(WorldObjectType.Thatch, 8);
+        o.Touch();
+        player.WarpTo(new Vector2(11 * 16, 8 * 16));
+        player.Held = new Stack(WorldObjectType.Bricks, 8);
     }
 
     // NP_DEMO=build: the village, with the open north-west cleared into a building site and the makings
-    // of a five-wide house laid out beside it: footing, wattle and thatch in stacks, a door and two
-    // windows. tools/house_demo.txt builds it there a tile at a time: footing x 6..10, rows 4..6.
+    // of a four-wide house beside it: wattle and thatch in stacks, a door and a window.
+    // tools/house_demo.txt builds it there a tile at a time: footprint x 6..9, rows 5..6, two storeys.
     public static void BuildSite(SceneState scene, Player player)
     {
         var o = scene.Objects;
         for (int y = 1; y <= 9; y++)
             for (int x = 3; x <= 14; x++) { foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w); o.SetFloor(x, y, null); }
-        o.TryPlace(3, 2, new WorldObject(WorldObjectType.Thatch, 8));
-        o.TryPlace(3, 4, new WorldObject(WorldObjectType.Thatch, 7));
+        o.TryPlace(3, 3, new WorldObject(WorldObjectType.Thatch, 8));
         o.TryPlace(3, 6, new WorldObject(WorldObjectType.Wattle, 8));
-        o.TryPlace(3, 8, new WorldObject(WorldObjectType.Wattle, 2));
-        o.TryPlace(13, 3, new WorldObject(WorldObjectType.Footing, 7));
-        o.TryPlace(13, 5, new WorldObject(WorldObjectType.Door));
-        o.TryPlace(13, 7, new WorldObject(WorldObjectType.Window));
-        o.TryPlace(13, 8, new WorldObject(WorldObjectType.Window));
+        o.TryPlace(12, 3, new WorldObject(WorldObjectType.Door));
+        o.TryPlace(12, 5, new WorldObject(WorldObjectType.Window));
         o.Touch();
         player.WarpTo(new Vector2(5 * 16, 7 * 16));
-        player.Held = new Stack(WorldObjectType.Footing, 8);
+        player.Held = new Stack(WorldObjectType.Wattle, 8);
     }
 
     private static void Recruit(Villager v, Point hut, Stack item, bool give)
