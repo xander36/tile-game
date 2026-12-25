@@ -777,7 +777,7 @@ public sealed class Playthrough : ScriptBot
     {
         if (Houses.All(Obj).Count > 0) yield break;
         // Everything made first (the workbench and what it puts out change the ground), then the site.
-        foreach (var (t, n) in new[] { (WorldObjectType.Thatch, 3), (WorldObjectType.Wattle, 3), (WorldObjectType.Door, 1) })
+        foreach (var (t, n) in new[] { (WorldObjectType.Footing, 3), (WorldObjectType.Thatch, 3), (WorldObjectType.Wattle, 3), (WorldObjectType.Door, 1) })
             for (int g = 0; g < 4 && LooseCount(t) + (Held == t ? HeldCount : 0) < n; g++)
             {
                 if (Held != null && Held != t) foreach (var l in Drop()) yield return l;
@@ -794,7 +794,20 @@ public sealed class Playthrough : ScriptBot
         foreach (var p in roof.Concat(walls)) _keep.Add(p);
         try
         {
-            foreach (var (tiles, stack, label) in new[] { (roof, WorldObjectType.Thatch, "BUILD ROOF"), (walls, WorldObjectType.Wattle, "BUILD WALL") })
+            // The footing under the walls first (the roof leans back over the ground behind them).
+            foreach (var t in walls)
+            {
+                if (Houses.IsFooting(Obj, t.X, t.Y)) continue;
+                foreach (var l in Hold(WorldObjectType.Footing, 1)) yield return l;
+                if (Held != WorldObjectType.Footing) { Warn("no footing for the house"); yield break; }
+                _keep.Remove(t);
+                foreach (var l in Use(t, "LAY FOOTING")) yield return l;
+                _keep.Add(t);
+                if (!Houses.IsFooting(Obj, t.X, t.Y)) { Warn($"couldn't lay footing at {t}"); _badHouseSites.Add(a); yield break; }
+            }
+            if (Held == WorldObjectType.Footing) foreach (var l in Drop()) yield return l;
+            // Then up from the ground: walls, and the roof on them.
+            foreach (var (tiles, stack, label) in new[] { (walls, WorldObjectType.Wattle, "BUILD WALL"), (roof, WorldObjectType.Thatch, "BUILD ROOF") })
                 foreach (var t in tiles)
                 {
                     if (Houses.PieceAt(Obj, t.X, t.Y) != null) continue;

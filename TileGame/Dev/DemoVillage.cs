@@ -134,6 +134,14 @@ public static class DemoVillage
                         Fit = c switch { 'D' => Houses.Door, 'L' => Houses.WinL, 'r' => Houses.WinR, _ => Houses.None },
                     });
                 }
+            // Footing under each column, all but the top rows of roof that lean back over the ground
+            // (as many as the column's wall is tall).
+            for (int i = 0; i < rows.Max(r => r.Length); i++)
+            {
+                var col = Enumerable.Range(0, rows.Length).Where(j => i < rows[j].Length && rows[j][i] != '.').ToList();
+                int roofs = col.Count(j => rows[j][i] == 'R'), walls = col.Count - roofs, over = Math.Min(roofs, walls);
+                foreach (int j in col.Skip(over)) o.SetFloor(x0 + i, y0 + j, new WorldObject(WorldObjectType.Footing));
+            }
             o.Touch();
         }
         House(3, 4, WorldObjectType.ThatchRoof, WorldObjectType.WattleWall, "RRR", "RRR", "WDW");
@@ -142,6 +150,27 @@ public static class DemoVillage
         o.TryPlace(13, 7, new WorldObject(WorldObjectType.Workbench));
         player.WarpTo(new Vector2(6 * 16, 8 * 16));
         player.Held = new Stack(WorldObjectType.Thatch, 8);
+    }
+
+    // NP_DEMO=build: the village, with the open north-west cleared into a building site and the makings
+    // of a five-wide house laid out beside it: footing, wattle and thatch in stacks, a door and two
+    // windows. tools/house_demo.txt builds it there a tile at a time: footing x 6..10, rows 4..6.
+    public static void BuildSite(SceneState scene, Player player)
+    {
+        var o = scene.Objects;
+        for (int y = 1; y <= 9; y++)
+            for (int x = 3; x <= 14; x++) { foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w); o.SetFloor(x, y, null); }
+        o.TryPlace(3, 2, new WorldObject(WorldObjectType.Thatch, 8));
+        o.TryPlace(3, 4, new WorldObject(WorldObjectType.Thatch, 7));
+        o.TryPlace(3, 6, new WorldObject(WorldObjectType.Wattle, 8));
+        o.TryPlace(3, 8, new WorldObject(WorldObjectType.Wattle, 2));
+        o.TryPlace(13, 3, new WorldObject(WorldObjectType.Footing, 7));
+        o.TryPlace(13, 5, new WorldObject(WorldObjectType.Door));
+        o.TryPlace(13, 7, new WorldObject(WorldObjectType.Window));
+        o.TryPlace(13, 8, new WorldObject(WorldObjectType.Window));
+        o.Touch();
+        player.WarpTo(new Vector2(5 * 16, 7 * 16));
+        player.Held = new Stack(WorldObjectType.Footing, 8);
     }
 
     private static void Recruit(Villager v, Point hut, Stack item, bool give)

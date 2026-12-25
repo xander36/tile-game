@@ -1,0 +1,143 @@
+# A five-wide house built a tile at a time (see TileGame/Dev/DemoVillage.cs BuildSite).
+#   cd TileGame && NP_DEMO=build NP_SCRIPT=../tools/house_demo.txt NP_RECORD=/tmp/house.mp4 dotnet run
+# The player starts at (5,7) holding 8 footing. The house, x 6..10: footing rows 4-6, walls 5-6,
+# roof 4 on the footing and 2-3 leaning back over the ground behind.
+# Piles: thatch (3,2) (3,4), wattle (3,6) (3,8), footing (13,3), door (13,5), windows (13,7) (13,8).
+
+caption FIRST THE FOOTING: THE HOUSE'S SIZE ON THE GROUND
+wait 1.2
+goto 6 7 N
+act LAY
+goto 7 7 N
+act LAY
+goto 8 7 N
+act LAY
+goto 9 7 N
+act LAY
+goto 10 7 N
+act LAY
+goto 6 6 N
+act LAY
+goto 7 6 N
+act LAY
+goto 8 6 N
+act LAY
+goto 12 3 E
+act PICK
+goto 9 6 N
+act LAY
+goto 10 6 N
+act LAY
+goto 6 5 N
+act LAY
+goto 7 5 N
+act LAY
+goto 8 5 N
+act LAY
+goto 9 5 N
+act LAY
+goto 10 5 N
+act LAY
+wait 0.6
+
+caption WALLS GO UP FROM THE FOOTING'S FRONT ROW
+goto 4 6 W
+act PICK
+goto 6 7 N
+act BUILD
+goto 7 7 N
+act BUILD
+goto 8 7 N
+act BUILD
+goto 9 7 N
+act BUILD
+goto 10 7 N
+act BUILD
+wait 0.4
+
+caption THE NEXT STOREY STANDS ON THE WALL
+goto 6 4 S
+act BUILD
+goto 7 4 S
+act BUILD
+goto 8 4 S
+act BUILD
+goto 4 8 W
+act PICK
+goto 9 4 S
+act BUILD
+goto 10 4 S
+act BUILD
+wait 0.4
+
+caption A WINDOW TAKES TWO WALL TILES
+goto 12 7 E
+act PICK
+goto 8 4 S
+act FIT
+wait 0.6
+
+caption THE ROOF RESTS ON THE WALLS
+goto 4 2 W
+act PICK
+goto 6 3 S
+act BUILD
+goto 7 3 S
+act BUILD
+goto 8 3 S
+act BUILD
+goto 9 3 S
+act BUILD
+goto 10 3 S
+act BUILD
+wait 0.4
+
+caption AND LEANS BACK OVER THE GROUND BEHIND
+goto 6 2 S
+act BUILD
+goto 7 2 S
+act BUILD
+goto 8 2 S
+act BUILD
+goto 4 4 W
+act PICK
+goto 9 2 S
+act BUILD
+goto 10 2 S
+act BUILD
+goto 6 1 S
+act BUILD
+goto 7 1 S
+act BUILD
+goto 8 1 S
+act BUILD
+goto 9 1 S
+act BUILD
+goto 10 1 S
+act BUILD
+wait 0.6
+
+caption YOU CAN WALK BEHIND IT
+goto 8 3 S
+wait 1.2
+goto 10 2
+goto 11 3
+wait 0.4
+
+caption A DOOR ON THE BOTTOM ROW, OFF THE CORNERS
+goto 12 5 E
+act PICK
+goto 7 7 N
+act FIT
+wait 0.4
+caption AND A SECOND WINDOW
+goto 12 8 E
+act PICK
+goto 8 7 N
+act FIT
+wait 0.6
+
+caption A HOUSE: 5x3 ON THE GROUND, ROOM FOR 3
+goto 12 4 W
+wait 3.5
+end

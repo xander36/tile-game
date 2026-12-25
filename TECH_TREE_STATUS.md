@@ -5,7 +5,7 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (171 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (183 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
 Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
@@ -106,9 +106,18 @@ output comes out along its sides, onto a belt leading away if there is one. In `
 
 `World/Houses.cs`. The workbench (from the table: 2 boards, rope) makes the pieces, four to a batch
 except doors and windows: wattle (2 sticks, clay) and thatch (3 fiber) to start, then plank walling
-and shingles (2 boards each), then stone blocks (2 stone, clay) and slates (2 stone). Hold a stack
-and E on open ground: BUILD WALL or BUILD ROOF, one piece off the stack. Hold E on a piece with
-empty hands (or holding more of the same) to TAKE it DOWN onto the stack. A door is fitted with
+and shingles (2 boards each), then stone blocks (2 stone, clay) and slates (2 stone), and footing
+(2 stone). A house starts as footing laid flat like rail (LAY FOOTING; you walk on it): that is its
+real size on the ground. Then it goes up from there, a piece off the stack in hand onto the tile you
+face (BUILD WALL / BUILD ROOF), and everything stands on something (since 2026-12-24):
+- a wall only on footing: on the footing's front row (nothing but ground in front of it) or on top
+  of another wall. A house goes up from the front.
+- a roof only on a wall or another roof ("NOTHING TO HOLD IT UP"). The house is seen from the front
+  and above, so the roof leans back past the footing over the ground behind, as many rows as the
+  wall is tall ("TOO FAR PAST THE WALLS"). That ground stays open: you walk behind the house under
+  its roof, which draws over you and turns see-through, like a tree's canopy.
+- pieces come down from the top ("TAKE DOWN WHAT'S ON TOP FIRST"): hold E on a piece with empty
+  hands (or holding more of the same) to TAKE it DOWN onto the stack. The footing stays (TAKE UP). A door is fitted with
 FIT DOOR on a wall's bottom row, off the corners; a window needs two wall tiles side by side, off
 the corners. TAKE DOOR / TAKE WINDOW lift them off again first.
 
@@ -118,14 +127,15 @@ Every piece picks how it's drawn from its neighbours, whatever its material:
   or when the roof above them already joined, so a wing built out in front keeps one roof whose eave
   runs into it, while roofs of different heights that only touch meet as two roofs with their own
   corners.
-- wall: left edge, right edge, middle (or a single post-to-post tile), upper storey or bottom row
-  on a footing; a wall right under a roof sits in the eave's shadow.
+- wall: left edge, right edge, middle (or a single post-to-post tile), upper storey or bottom row;
+  a wall right under a roof sits in the eave's shadow.
+- footing: joins its neighbours like tilled ground; an open side ends in a kerb.
 A door or window that no longer fits after a change drops off onto the ground. No wall goes under a
 door, and nothing is built where it would wall you in.
 
-A group of pieces where every column runs roof over wall and there's a door on its bottom row is a
-house: a toast says so ("HOUSE 5x3: ROOM FOR 2"). It's a home like a hut, with room for a villager
-for every six tiles of it: a free house draws wanderers and takes recruits. A house someone lives in
+A group of pieces where every column runs roof over wall, its walls on footing, and there's a door
+on its bottom row is a house: a toast says so with its footing's size ("HOUSE 5x3: ROOM FOR 3").
+It's a home like a hut, with room for a villager for every four tiles of footing: a free house draws wanderers and takes recruits. A house someone lives in
 can't be taken down or built onto in a way that stops it being a house. Huts stay: a hut kit is
 still the quick early shelter. Art: `tools/house_art.py` (sheets of 4 columns: left, middle, right,
 single; roof rows ridge/slope/eave, wall rows upper/bottom; `--preview DIR` draws a sample street).
@@ -155,9 +165,10 @@ plans, kits) rather than a script, and prints each goal's game time. Like a play
 wheel that got built in, runs a shaft on to find room, and chops, breaks or hunts its way through
 to a tool or vein that got cut off. `tools/playtest.sh [seeds]` runs seeds 1-12 (four at a time,
 about a minute and a half) and tabulates goals reached, time and where it got stuck. Of seeds 1-24,
-23 reach every goal and 22 see the furnace smelt (seed 11 can stick when beasts stand in the pass
-to the coal and no axe is to hand; seed 13's engine can run dry at the very end). A full run is
-about 28-52 minutes of game time (kiln ~1 min, forge ~7, house ~11, steel ~22, blast furnace ~37).
+all 24 reach every goal and see the furnace smelt (2026-12-24, with houses on footing; earlier
+runs had seed 11 stick when beasts stood in the pass to the coal, and seed 13's engine run dry at
+the very end). A full run is about 30-50 minutes of game time (kiln ~1 min, forge ~7, house ~13,
+steel ~22, blast furnace ~37).
 
 Digging into a failed run: `NP_TRACE_BLOCK=1` says what stands in the way when the bot can't reach
 something (with a local map, and the whole map with reachable ground marked when it goes round in
@@ -187,6 +198,9 @@ time per part of the update when a script ends.
 - `NP_DEMO=houses` is the village plus a street of houses built a tile at a time (thatch over
   wattle; a two-storey shingle and plank house; an L-shaped slate and stone house with a wing),
   a workbench, and the player holding thatch to build more.
+- `NP_DEMO=build` clears a building site beside the village with stacks of footing, wattle and
+  thatch, a door and two windows; `tools/house_demo.txt` builds a 5x3 house there a tile at a time:
+  footing, two storeys of wall, a window, three rows of roof from behind, a walk behind it, the door.
 
 ## Not yet (deliberately)
 

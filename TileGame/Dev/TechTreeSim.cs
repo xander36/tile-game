@@ -613,24 +613,49 @@ public static class TechTreeSim
         Plan(wx, wy, "WATTLE");
         Feed(wx, wy, (WorldObjectType.Stick, 2), (WorldObjectType.Clay, 1));
         Check(CountAround(wx, wy, WorldObjectType.Wattle) == 4, "workbench: two sticks and clay make 4 wattle");
+        Plan(wx, wy, "FOOTING");
+        Feed(wx, wy, (WorldObjectType.Stone, 2));
+        Check(CountAround(wx, wy, WorldObjectType.Footing) == 4, "workbench: two stones make 4 footing");
         ClearArea(wx - 1, wy - 1, wx + 1, wy + 1);
-        var (ox, oy) = FindOpenArea(7, 6);
+        var (ox, oy) = FindOpenArea(7, 7);
+        ox++; oy++;
 
+        // Stand next to (x, y) facing it: from the south (walls, fittings) or the north (roofs).
+        void From(int x, int y, Direction f) { _a.X = x; _a.Y = f == Direction.North ? y + 1 : y - 1; _a.Facing = f; }
         void Lay(int x, int y, WorldObjectType stack)
         {
             if (Houses.PieceAt(_o, x, y) != null) return;
-            _a.X = x; _a.Y = y + 1; _a.Facing = Direction.North; Give(stack, 8);
-            Do(GameData.Info(GameData.Info(stack).Raises.Value).Part == "roof" ? "BUILD ROOF" : "BUILD WALL");
+            bool roof = GameData.Info(GameData.Info(stack).Raises.Value).Part == "roof";
+            From(x, y, roof ? Direction.South : Direction.North); Give(stack, 8);
+            Do(roof ? "BUILD ROOF" : "BUILD WALL");
         }
-        // A 5-wide house: two rows of thatch over a row of wattle, starting at (hx, hy).
+        // A 5-wide house: footing two deep (rows hy+1, hy+2), a row of wattle on its front, thatch on
+        // the footing's back row and one more leaning back over the ground behind (row hy).
         int hx = ox + 1, hy = oy + 1;
-        _a.X = hx; _a.Y = hy + 1; _a.Facing = Direction.North; Give(WorldObjectType.Thatch, 8);
-        Check(Labels().Contains("BUILD ROOF"), "holding thatch, open ground offers BUILD ROOF");
-        Do("BUILD ROOF");
-        Check(At(hx, hy, WorldObjectType.ThatchRoof) != null && _a.Held == new Stack(WorldObjectType.Thatch, 7), "a roof piece goes up, one off the stack");
-        for (int x = hx; x < hx + 5; x++) { Lay(x, hy, WorldObjectType.Thatch); Lay(x, hy + 1, WorldObjectType.Thatch); Lay(x, hy + 2, WorldObjectType.Wattle); }
-        Check(Enumerable.Range(hx, 5).All(x => At(x, hy, WorldObjectType.ThatchRoof) != null && At(x, hy + 1, WorldObjectType.ThatchRoof) != null && At(x, hy + 2, WorldObjectType.WattleWall) != null),
-            "laid a 5x3: two roof rows over a wall row");
+        From(hx, hy, Direction.South); Give(WorldObjectType.Thatch, 8);
+        Check(Labels().Contains("BUILD ROOF: NOTHING TO HOLD IT UP"), "a roof won't go up on bare ground, and says why");
+        From(hx, hy + 2, Direction.North); Give(WorldObjectType.Wattle, 8);
+        Check(Labels().Contains("BUILD WALL: WALLS GO ON FOOTING"), "nor a wall without footing");
+        Give(WorldObjectType.Footing, 8);
+        Check(Do("LAY FOOTING") && Houses.IsFooting(_o, hx, hy + 2) && _a.Held == new Stack(WorldObjectType.Footing, 7) && !_o.IsSolid(hx, hy + 2),
+            "footing is laid like rail, one off the stack, and walked on");
+        for (int x = hx; x < hx + 5; x++)
+            for (int y = hy + 1; y <= hy + 2; y++)
+                if (!Houses.IsFooting(_o, x, y)) { _a.X = x; _a.Y = hy + 3; _a.Facing = Direction.North; _o.SetFloor(x, y, new WorldObject(WorldObjectType.Footing)); }
+        From(hx, hy + 1, Direction.South); Give(WorldObjectType.Wattle, 8);
+        Check(Labels().Contains("BUILD WALL: WALLS START ON THE FRONT ROW"), "walls go up from the footing's front row");
+        for (int x = hx; x < hx + 5; x++) Lay(x, hy + 2, WorldObjectType.Wattle);
+        Check(Enumerable.Range(hx, 5).All(x => At(x, hy + 2, WorldObjectType.WattleWall) != null), "a row of wattle along the front");
+        From(hx, hy + 1, Direction.South); Give(WorldObjectType.Thatch, 8);
+        Check(Do("BUILD ROOF") && At(hx, hy + 1, WorldObjectType.ThatchRoof) != null && _a.Held == new Stack(WorldObjectType.Thatch, 7),
+            "a roof goes up on the wall, one off the stack");
+        for (int x = hx; x < hx + 5; x++) { Lay(x, hy + 1, WorldObjectType.Thatch); Lay(x, hy, WorldObjectType.Thatch); }
+        Check(Enumerable.Range(hx, 5).All(x => At(x, hy, WorldObjectType.ThatchRoof) != null && At(x, hy + 1, WorldObjectType.ThatchRoof) != null),
+            "two roof rows over the wall row");
+        Check(!_o.IsSolid(hx + 2, hy) && _o.IsSolid(hx + 2, hy + 1) && Houses.FrontRow(_o, hx + 2, hy) == hy + 2,
+            "the roof leaning back past the footing is open ground: you walk behind the house");
+        From(hx + 2, hy - 1, Direction.South); Give(WorldObjectType.Thatch, 8);
+        Check(Labels().Contains("BUILD ROOF: TOO FAR PAST THE WALLS"), "the roof leans back no further than the wall is tall");
         Check(Houses.Frame(_o, hx, hy) == (Houses.Left, Houses.Ridge) && Houses.Frame(_o, hx + 2, hy) == (Houses.Mid, Houses.Ridge)
               && Houses.Frame(_o, hx + 4, hy) == (Houses.Right, Houses.Ridge) && Houses.Frame(_o, hx + 2, hy + 1) == (Houses.Mid, Houses.Eave),
             "roof pieces: ridge on top, eave below, edges at the ends");
@@ -638,17 +663,19 @@ public static class TechTreeSim
             "wall pieces: bottom row, edges at the ends, in the eave's shadow");
         Check(Houses.All(_o).Count == 0, "no door, no house yet");
 
-        _a.X = hx; _a.Y = hy + 3; _a.Facing = Direction.North; Give(WorldObjectType.Door);
+        From(hx, hy + 2, Direction.North); Give(WorldObjectType.Door);
         Check(Labels().Contains("FIT DOOR: DOORS GO ON THE BOTTOM ROW, OFF THE CORNERS"), "a door won't go on a corner, and says why");
         _a.X = hx + 1;
         Check(Do("FIT DOOR") && _o.GetAll(hx + 1, hy + 2)[0].Fit == Houses.Door && _a.Held == null, "fit a door on the bottom row");
         var house = Houses.All(_o).FirstOrDefault();
-        Check(house is { W: 5, H: 3, Room: 2 } && house.Door == new Point(hx + 1, hy + 2), "roof over wall with a door: a HOUSE 5x3 with room for 2");
+        Check(house is { W: 5, H: 2, Room: 2 } && house.Door == new Point(hx + 1, hy + 2), "roof over wall with a door: a HOUSE 5x2 (its footing) with room for 2");
         _a.X = hx + 2; Give(WorldObjectType.Window);
         Check(Do("FIT WINDOW") && _o.GetAll(hx + 2, hy + 2)[0].Fit == Houses.WinL && _o.GetAll(hx + 3, hy + 2)[0].Fit == Houses.WinR,
             "a window takes two wall tiles side by side");
+        _o.SetFloor(hx + 1, hy + 3, new WorldObject(WorldObjectType.Footing));
         _a.X = hx + 1; _a.Y = hy + 4; Give(WorldObjectType.Wattle, 8);
         Check(Labels().Contains("BUILD WALL: THE DOOR'S IN THE WAY"), "no wall under a door");
+        _o.SetFloor(hx + 1, hy + 3, null);
 
         // Who lives here keeps it standing.
         var tenant = new Villager(new Vector2((ox + 6) * 16, (oy + 5) * 16), null, null);
@@ -667,11 +694,19 @@ public static class TechTreeSim
         Houses.InUse = oldUse;
         foreach (var (x, y, o) in huts) _o.TryPlace(x, y, o);
 
-        // Taking it apart: fittings first, and a fitting left without a wall to sit on drops off.
-        _a.X = hx + 2; _a.Held = null;
+        // Taking it apart: fittings first, then from the top down, and a fitting left without a wall
+        // to sit on drops off.
+        From(hx + 2, hy + 2, Direction.North); _a.Held = null;
         Check(Do("TAKE WINDOW") && _a.Held == new Stack(WorldObjectType.Window) && _o.GetAll(hx + 3, hy + 2)[0].Fit == Houses.None, "take the window off: both halves come away");
         _a.X = hx; _a.Held = null;
-        Check(Do("TAKE DOWN WALL") && _a.Held == new Stack(WorldObjectType.Wattle) && At(hx, hy + 2, WorldObjectType.WattleWall) == null, "take down a wall piece onto the stack");
+        Check(Labels().Contains("TAKE DOWN WALL: TAKE DOWN WHAT'S ON TOP FIRST"), "a wall holding up a roof stays up");
+        From(hx, hy, Direction.South); _a.Held = null;
+        Check(Do("TAKE DOWN ROOF") && Do("TAKE DOWN ROOF") == false, "the top of the roof comes down first");
+        From(hx, hy + 1, Direction.South); _a.Held = null;
+        Check(Do("TAKE DOWN ROOF") && At(hx, hy + 1, WorldObjectType.ThatchRoof) == null, "then the row under it");
+        From(hx, hy + 2, Direction.North); _a.Held = null;
+        Check(Do("TAKE DOWN WALL") && _a.Held == new Stack(WorldObjectType.Wattle) && At(hx, hy + 2, WorldObjectType.WattleWall) == null, "then the wall, onto the stack");
+        Check(Houses.IsFooting(_o, hx, hy + 2), "the footing stays down");
         Check(At(hx + 1, hy + 2, WorldObjectType.WattleWall)?.Fit == Houses.None && CountArea(hx - 1, hy + 1, hx + 3, hy + 4, WorldObjectType.Door) == 1 && Houses.All(_o).Count == 0,
             "the door, now on a corner, drops off: no longer a house");
 

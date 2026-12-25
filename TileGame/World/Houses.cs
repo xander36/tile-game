@@ -6,9 +6,16 @@ using Microsoft.Xna.Framework;
 
 namespace TileGame.World;
 
-// Houses built a tile at a time. Walls and roofs are laid like rail, one from the stack in hand
-// onto the tile you face; doors and windows are fitted onto a wall. Each piece picks how it's
-// drawn from its neighbours (any material counts: only wall or roof matters):
+// Houses built a tile at a time. First the footing is laid flat on the ground, like rail: that is the
+// house's real size. Then walls and roofs go up one from the stack in hand onto the tile you face,
+// and doors and windows are fitted onto a wall. Everything stands on something:
+//   wall   only on footing, on the footing's front row (nothing but ground in front of it) or on top
+//          of another wall: a house goes up from the front.
+//   roof   only on a wall or another roof. The house is seen from the front and above, so the roof
+//          leans back past the footing over the ground behind, as many rows as the wall is tall;
+//          that ground stays open: you walk behind the house under its roof (Solid, and Game1 draws
+//          the roof over you, see-through). Pieces come down from the top: nothing is left floating.
+// Each piece picks how it's drawn from its neighbours (any material counts: only wall or roof matters):
 //   roof   the row with no roof above it is the ridge, the row with none below it the eave, rows
 //          between them the slope; a row's ends take edge pieces. Roofs side by side join when
 //          they're the same kind of row, or when the roof above them already joined: a wing built
@@ -18,8 +25,8 @@ namespace TileGame.World;
 //          storey or the bottom row.
 //   door   only on a wall's bottom row, off the corners. window: two wall tiles side by side, off
 //          the corners. A fitting that no longer fits after a change drops off.
-// A group of pieces with roof over wall in every column and a door on its bottom row is a house:
-// a home with room for a villager for every six tiles of it.
+// A group of pieces with roof over wall in every column, its walls on footing and a door on its
+// bottom row is a house: a home with room for a villager for every four tiles of its footing.
 public static class Houses
 {
     public const byte None = 0, Door = 1, WinL = 2, WinR = 3;
@@ -27,7 +34,7 @@ public static class Houses
     // or upper storey, bottom row (wall).
     public const int Left = 0, Mid = 1, Right = 2, Single = 3;
     public const int Ridge = 0, Slope = 1, Eave = 2;
-    public const int TilesPerRoom = 6;
+    public const int TilesPerRoom = 4;
 
     public sealed record House(Point Door, HashSet<(int X, int Y)> Tiles, int W, int H, int Room)
     {
@@ -57,7 +64,7 @@ public static class Houses
         c.Pieces.Clear();
         foreach (var (x, y, o) in m.AllObjects())
             if (o.Info.Part != null) c.Pieces[(x, y)] = o;
-        c.All = Find(c.Pieces);
+        c.All = Find(c.Pieces, m);
         return c;
     }
 
@@ -72,6 +79,20 @@ public static class Houses
             if (o.Type == WorldObjectType.Hut)
                 yield return new Home(new Point(x, y), 1, WorldObjectMap.Tiles(x, y, o.Type).ToHashSet());
         foreach (var h in Of(m).All) yield return new Home(h.Door, h.Room, h.Tiles);
+    }
+
+    public static bool IsFooting(WorldObjectMap m, int x, int y) => m.Floor(x, y)?.Type == WorldObjectType.Footing;
+
+    // A roof past the footing is open ground with the roof above it: you can walk there.
+    public static bool Overhang(WorldObjectMap m, WorldObject o, int x, int y) => o.Info.Part == "roof" && !IsFooting(m, x, y);
+
+    // The bottom of the column a piece stands in (its front wall's row): a roof draws in front of
+    // anyone north of that, so you pass behind the house under it.
+    public static int FrontRow(WorldObjectMap m, int x, int y)
+    {
+        var p = Of(m).Pieces;
+        while (p.ContainsKey((x, y + 1))) y++;
+        return y;
     }
 
     private static bool LivedIn(House h) => InUse().Any(p => h.Tiles.Contains((p.X, p.Y)));
@@ -124,7 +145,7 @@ public static class Houses
 
     // The houses among the pieces: each 4-connected group whose every column runs roof then wall
     // with no gap (at least one of each) and that has a door that fits.
-    private static List<House> Find(IReadOnlyDictionary<(int, int), WorldObject> p)
+    private static List<House> Find(IReadOnlyDictionary<(int, int), WorldObject> p, WorldObjectMap m)
     {
         var houses = new List<House>();
         var seen = new HashSet<(int, int)>();
@@ -147,13 +168,16 @@ public static class Houses
                 var kinds = string.Concat(ys.Select(y => Kind(p, col.Key, y)));
                 int w = kinds.IndexOf('W');
                 if (w < 1 || kinds[w..].Contains('R')) { ok = false; break; }
+                if (ys.Any(y => Kind(p, col.Key, y) == 'W' && !IsFooting(m, col.Key, y))) { ok = false; break; }
             }
             if (!ok) continue;
             var doors = group.Where(t => FitAt(p, t.X, t.Y) == Door && DoorFits(p, t.X, t.Y)).OrderBy(t => t.X).ToList();
             if (doors.Count == 0) continue;
-            int minX = group.Min(t => t.X), maxX = group.Max(t => t.X), minY = group.Min(t => t.Y), maxY = group.Max(t => t.Y);
+            // Its size is its footing: the roof leaning back over open ground doesn't count.
+            var foot = group.Where(t => IsFooting(m, t.X, t.Y)).ToList();
+            int minX = foot.Min(t => t.X), maxX = foot.Max(t => t.X), minY = foot.Min(t => t.Y), maxY = foot.Max(t => t.Y);
             houses.Add(new House(new Point(doors[0].X, doors[0].Y), group, maxX - minX + 1, maxY - minY + 1,
-                Math.Max(1, group.Count / TilesPerRoom)));
+                Math.Max(1, foot.Count / TilesPerRoom)));
         }
         return houses;
     }
@@ -204,7 +228,8 @@ public static class Houses
                  && (held == null || held.Value.Type == from && held.Value.Count < GameData.Info(from).Stack))
         {
             string label = "TAKE DOWN " + partName;
-            opts.Add(lived != null ? new Option(label, false, null, lived) : new Option(label, true, () =>
+            string no = lived ?? (c.Pieces.ContainsKey((tx, ty - 1)) ? "TAKE DOWN WHAT'S ON TOP FIRST" : null);
+            opts.Add(no != null ? new Option(label, false, null, no) : new Option(label, true, () =>
             {
                 objects.Remove(tx, ty, piece);
                 a.Held = new Stack(from, (a.Held?.Count ?? 0) + 1);
@@ -237,18 +262,39 @@ public static class Houses
     private static string WhyNot(TileMap map, WorldObjectMap objects, Cache c, int x, int y, WorldObjectType raises)
     {
         if (Interactions.Occupied(x, y)) return "SOMEONE'S THERE";
-        if (objects.Floor(x, y) is { } f && !f.Info.Natural) return "NO ROOM HERE";
+        if (objects.Floor(x, y) is { } f && !f.Info.Natural && f.Type != WorldObjectType.Footing) return "NO ROOM HERE";
         bool wall = GameData.Info(raises).Part == "wall";
+        char below = Kind(c.Pieces, x, y + 1);
+        bool footing = IsFooting(objects, x, y);
+        if (wall)
+        {
+            if (!footing) return "WALLS GO ON FOOTING";
+            if (below == 'R') return "NOT ON A ROOF";
+            if (below != 'W' && IsFooting(objects, x, y + 1)) return "WALLS START ON THE FRONT ROW";
+        }
+        else
+        {
+            if (below == '\0') return "NOTHING TO HOLD IT UP";
+            if (!footing)
+            {
+                // Past the footing a roof leans back over the ground, as far as the wall under it is tall.
+                int over = 1, walls = 0, yy = y + 1;
+                for (; Kind(c.Pieces, x, yy) == 'R'; yy++) if (!IsFooting(objects, x, yy)) over++;
+                for (; Kind(c.Pieces, x, yy) == 'W'; yy++) walls++;
+                if (over > walls) return "TOO FAR PAST THE WALLS";
+            }
+        }
         if (wall && FitAt(c.Pieces, x, y - 1) == Door) return "THE DOOR'S IN THE WAY";
         // A house someone lives in has to stay a house: try the piece and see.
         var homes = InUse().Where(h => c.All.Any(house => house.Tiles.Contains((h.X, h.Y)))).ToList();
         if (homes.Count > 0 && new[] { (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1) }.Any(c.Pieces.ContainsKey))
         {
             var trial = new Dictionary<(int, int), WorldObject>(c.Pieces) { [(x, y)] = new WorldObject(raises) };
-            var after = Find(trial);
+            var after = Find(trial, objects);
             if (homes.Any(h => !after.Any(house => house.Tiles.Contains((h.X, h.Y))))) return "SOMEONE LIVES HERE";
         }
-        if (Interactions.CutsOff(map, objects, x, y)) return "WOULD WALL YOU IN";
+        // (A roof leaning back over open ground doesn't block anything.)
+        if ((wall || footing) && Interactions.CutsOff(map, objects, x, y)) return "WOULD WALL YOU IN";
         return null;
     }
 

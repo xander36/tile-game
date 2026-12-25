@@ -301,12 +301,13 @@ public class Game1 : Game
             Environment.Exit(Dev.TechTreeSim.Run(sim.Map, sim.Objects) == 0 ? 0 : 1);
         }
 
-        if (Environment.GetEnvironmentVariable("NP_DEMO") is "village" or "houses")
+        if (Environment.GetEnvironmentVariable("NP_DEMO") is "village" or "houses" or "build")
         {
             _currentScene = Scene.Overworld;
             Dev.DemoVillage.Setup(_scenes[Scene.Overworld], _player,
                 at => new Villager(at, _playerSheet, _playerLiftingSheet) { Look = _villagerLook });
             if (Environment.GetEnvironmentVariable("NP_DEMO") == "houses") Dev.DemoVillage.Street(_scenes[Scene.Overworld], _player);
+            if (Environment.GetEnvironmentVariable("NP_DEMO") == "build") Dev.DemoVillage.BuildSite(_scenes[Scene.Overworld], _player);
             _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
         }
 
@@ -809,9 +810,11 @@ public class Game1 : Game
         Texture2D fit = null; Rectangle fitSrc = default;
         if (obj.Fit == Houses.Door) { fit = _doorFit; fitSrc = new Rectangle(0, 0, T, T); }
         else if (obj.Fit is Houses.WinL or Houses.WinR) { fit = _windowFit; fitSrc = new Rectangle(obj.Fit == Houses.WinL ? 0 : T, 0, T, T); }
-        bool veil = bodies.Any(b => pos.Y + T > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
+        // A roof draws in front of anyone north of the house's front wall: you walk behind it.
+        float sort = obj.Info.Part == "roof" ? (Houses.FrontRow(objects, x, y) + 1) * T : pos.Y + T;
+        bool veil = bodies.Any(b => sort > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
         var tint = veil ? Color.White * 0.55f : Color.White;
-        drawables.Add((pos.Y + T, () =>
+        drawables.Add((sort, () =>
         {
             _spriteBatch.Draw(sheet, dest, src, tint);
             if (fit != null) _spriteBatch.Draw(fit, dest, fitSrc, tint);

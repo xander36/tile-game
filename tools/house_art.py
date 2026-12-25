@@ -451,6 +451,80 @@ def slate_stack():
     return cv
 
 
+# ------------------------------------------------------------------ footing
+# The house's foundation, laid flat on the ground a tile at a time before anything goes up: rough
+# stones bedded in packed earth. Like tilled soil it joins its neighbours: frame = which sides are
+# also footing (N=1 E=2 S=4 W=8, column mask % 4, row mask // 4); an open side ends in a kerb of
+# bigger edge stones, lit on the top and left, in shadow on the bottom and right. The loose stack's
+# 8x8 icon sits in the extra row under the frames (ItemSpriteLayout.LaidIcon), as rail's does.
+
+def footing_tile(mask):
+    cv = Canvas(T, T)
+    R = FOOT['ramp']
+    # bedding: packed earth between the stones
+    for y in range(T):
+        for x in range(T):
+            cv.put(x, y, hexc('2e2820') if noise(x, y, 41) > 0.5 else hexc('362f25'))
+    # flat stones in two courses that repeat every tile, so neighbours join seamlessly: a lit top
+    # edge, a shaded bottom edge, one tone between with a little speckle
+    courses = [(0, 8, 0, (7, 9)), (8, 8, 5, (6, 4, 6))]          # (top, height, offset, widths)
+    for ci, (top, hgt, off, widths) in enumerate(courses):
+        x, k = -off, 0
+        while x < T:
+            w = widths[k % len(widths)]
+            base = 2 if (ci + k) % 3 else 1                         # stone to stone, a step lighter or darker
+            for yy in range(top + 1, top + hgt):
+                for xx in range(x + 1, x + w):
+                    gx = xx % T
+                    if (yy in (top + 1, top + hgt - 1)) and xx in (x + 1, x + w - 1):
+                        continue                                  # rounded corners
+                    if yy == top + 1:
+                        c = R[-1]
+                    elif yy == top + hgt - 1 or xx == x + w - 1:
+                        c = R[0]
+                    else:
+                        c = R[base + 1] if noise(gx, yy, 11) > 0.82 else R[base]
+                    cv.put(gx, yy, c)
+            x += w
+            k += 1
+    # kerb on open sides
+    dark, lit, shade = FOOT['outline'], R[-1], hexc('1a1712')
+    if not mask & 1:
+        for x in range(T):
+            cv.put(x, 0, dark); cv.put(x, 1, lit if noise(x, 1, 3) > 0.3 else R[-2])
+    if not mask & 8:
+        for y in range(T):
+            cv.put(0, y, dark); cv.put(1, y, lit if noise(1, y, 4) > 0.3 else R[-2])
+    if not mask & 4:
+        for x in range(T):
+            cv.put(x, T - 2, R[1]); cv.put(x, T - 1, shade)
+    if not mask & 2:
+        for y in range(T):
+            cv.put(T - 2, y, R[1]); cv.put(T - 1, y, shade)
+    grime(cv, 90, 0.12)
+    return cv
+
+
+def footing_icon():
+    """A few flat stones stacked, 8x8."""
+    cv = Canvas(8, 8)
+    R = FOOT['ramp']
+    for i, (x0, y0, w) in enumerate(((0, 5, 6), (1, 3, 6), (0, 1, 5))):
+        cells = {(x, y) for x in range(x0, x0 + w) for y in range(y0, y0 + 2)}
+        for (x, y) in cells:
+            cv.put(x, y, R[-1] if y == y0 else R[1])
+        outline_shape(cv, cells, FOOT)
+    return cv
+
+
+def footing_sheet():
+    im = Image.new('RGBA', (4 * T, 4 * T + 8), (0, 0, 0, 0))
+    for m in range(16):
+        im.alpha_composite(footing_tile(m).image(), ((m % 4) * T, (m // 4) * T))
+    im.alpha_composite(footing_icon().image(), (0, 4 * T))
+    return im
+
+
 def door_item():
     """A door leaning, ready to hang."""
     cv = Canvas(T, T)
@@ -494,6 +568,7 @@ def build():
         'wattle': wattle_stack().image(), 'thatch': thatch_stack().image(), 'plank_walling': plank_stack().image(),
         'shingles': shingle_stack().image(), 'stone_blocks': block_stack().image(), 'slates': slate_stack().image(),
         'door': door_item().image(), 'window': window_item().image(),
+        'footing': footing_sheet(),
     }
     for name, im in imgs.items():
         im.save(os.path.join(OUT, name + '.png'))
