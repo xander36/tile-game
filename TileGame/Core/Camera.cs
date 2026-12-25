@@ -20,7 +20,10 @@ public class Camera
     private static float ClampAxis(float p, float view, float world) =>
         world <= view ? (world - view) / 2f : Math.Clamp(p, 0f, world - view);
 
+    // Drawn at whole screen pixels: the camera eases by fractions of a pixel, and a tile edge that
+    // falls between pixels can pick up a sliver of its neighbour in the sheet (grey and red lines
+    // along tile rows, seen in the browser build).
     public Matrix GetTransform(float scale) =>
-        Matrix.CreateTranslation(-Position.X, -Position.Y, 0f) *
+        Matrix.CreateTranslation(-MathF.Round(Position.X * scale) / scale, -MathF.Round(Position.Y * scale) / scale, 0f) *
         Matrix.CreateScale(scale, scale, 1f);
 }

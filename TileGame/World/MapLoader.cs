@@ -56,7 +56,7 @@ public static class MapLoader
     public static (TileMap Map, Vector2 PlayerSpawn, IReadOnlyList<EnemySpawn> Enemies, IReadOnlyList<ObjectSpawn> Objects) Load(
         string directory, IReadOnlyDictionary<char, TileDefinition> defs)
     {
-        return Load(File.ReadAllLines(Path.Combine(directory, "layer0.txt")), File.ReadAllLines(Path.Combine(directory, "layer1.txt")), defs);
+        return Load(GameFiles.ReadAllLines(directory + "/layer0.txt"), GameFiles.ReadAllLines(directory + "/layer1.txt"), defs);
     }
 
     // The same from lines in memory (a generated world).

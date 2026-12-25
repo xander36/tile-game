@@ -23,3 +23,6 @@ ref/
 
 # Python
 __pycache__/
+
+# Browser build: content is copied in at build time
+TileGame.Web/wwwroot/Content/

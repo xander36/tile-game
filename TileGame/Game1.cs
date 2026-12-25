@@ -128,6 +128,7 @@ public class Game1 : Game
         Content.RootDirectory = "Content";
         Window.Title = "No Pockets";
         IsMouseVisible = true;
+        Exiting += (_, _) => OnGameExiting();
         if (FixedSteps)
         {
             IsFixedTimeStep = false;          // one update per drawn frame; Update fakes a 1/60 s step
@@ -169,7 +170,7 @@ public class Game1 : Game
         foreach (var type in Enum.GetValues<WorldObjectType>())
         {
             var file = "objects/blend/" + GameData.NameOf(type);
-            if (System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, Content.RootDirectory, file + ".xnb")))
+            if (GameFiles.Exists(Content.RootDirectory + "/" + file + ".xnb"))
                 blend[type] = Content.Load<Texture2D>(file);
         }
         _objectSprites = blend;
@@ -187,7 +188,7 @@ public class Game1 : Game
             Body = Content.Load<Texture2D>("characters/blend/arc_body"),
             Lifting = Content.Load<Texture2D>("characters/blend/arc_lifting"),
             Rig = rig ? CharacterRig.Load(Content.Load<Texture2D>("characters/blend/player"),
-                System.IO.Path.Combine(AppContext.BaseDirectory, "Content", "characters", "blend", "player.json")) : null,
+                "Content/characters/blend/player.json") : null,
             HeldTools = new Dictionary<WorldObjectType, Texture2D>
             {
                 [WorldObjectType.Stick]    = Content.Load<Texture2D>("objects/blend/held_stick"),
@@ -275,7 +276,7 @@ public class Game1 : Game
             _script.PathStep = (from, to) => Step(from, to, true) ?? Step(from, to, false);
         }
         Interactions.Hit += (t, x, y) => _effects.Swing(t, x, y);
-        Sfx.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Content", "sounds"));
+        Sfx.Load("Content/sounds");
         if (_recordPath != null) Sfx.RecordClock = () => (_recorder?.Frames ?? 0) / (double)FrameRecorder.Fps;
         Interactions.Performed += PlaySoundFor;
         Interactions.Spawned += (t, n, x, y) => _effects.Gained(t, n, x, y);
@@ -447,7 +448,8 @@ public class Game1 : Game
 
     protected override void Update(GameTime gameTime)
     {
-        if (Keyboard.GetState().IsKeyDown(Keys.Escape)) Exit();
+        // Esc quits the desktop game; a browser tab has nothing to quit to, and closing it is the way out.
+        if (Keyboard.GetState().IsKeyDown(Keys.Escape) && !OperatingSystem.IsBrowser()) Exit();
         if (FixedSteps)
         {
             var step = TimeSpan.FromSeconds(1.0 / FrameRecorder.Fps);
@@ -771,12 +773,13 @@ public class Game1 : Game
 
     private static Vector2 MapPixelSize(SceneState s) => new(s.Map.Width * TileMap.TileSize, s.Map.Height * TileMap.TileSize);
 
-    protected override void OnExiting(object sender, ExitingEventArgs args)
+    // On the Exiting event rather than an OnExiting override: MonoGame and KNI (the browser build)
+    // give that override different signatures, and a lambda fits both events.
+    private void OnGameExiting()
     {
         GfxCheck.Report();
         _recorder?.Dispose();
         _recorder = null;
-        base.OnExiting(sender, args);
     }
 
     private void SaveScreenshot(string path)

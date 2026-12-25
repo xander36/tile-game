@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>No Pockets</title>
+    <base href="./" />
+    <link href="css/app.css" rel="stylesheet" />
+    <link rel="icon" href="data:," />
+</head>
+<body>
+    <div id="app">
+        <div id="loading"><p>No Pockets</p><p class="sub">loading the game...</p></div>
+    </div>
+    <div id="clickToPlay" hidden>Click to play</div>
+
+    <div id="blazor-error-ui">
+        Something went wrong. <a href="" class="reload">Reload</a>
+    </div>
+
+    <script>
+        // Browsers keep sound off until the player clicks or presses a key: wake every audio
+        // context the engine made on the first one.
+        (function () {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            var made = [];
+            window.AudioContext = function (opts) { var c = new AC(opts); made.push(c); return c; };
+            window.AudioContext.prototype = AC.prototype;
+            var wake = function () { made.forEach(function (c) { if (c.state === 'suspended') c.resume(); }); };
+            ['pointerdown', 'keydown', 'touchend'].forEach(function (t) { window.addEventListener(t, wake, true); });
+        })();
+    </script>
+    <script src="_framework/blazor.webassembly.js"></script>
+    <script src="_content/nkast.Wasm.JSInterop/js/JSObject.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Dom/js/Window.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Dom/js/Document.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Dom/js/Navigator.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Dom/js/Gamepad.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Dom/js/Media.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.XHR/js/XHR.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Canvas/js/Canvas.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Canvas/js/CanvasGLContext.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.Audio/js/Audio.8.0.11.js"></script>
+    <script src="_content/nkast.Wasm.XR/js/XR.8.0.11.js"></script>
+    <script>
+        // The game draws a fixed 960x576 picture; CSS scales the canvas to fit, keeping pixels sharp.
+        function tickJS() {
+            window.theInstance.invokeMethod('TickDotNet');
+            window.requestAnimationFrame(tickJS);
+        }
+        window.initRenderJS = (instance) => {
+            window.theInstance = instance;
+            var canvas = document.getElementById('theCanvas');
+            canvas.width = 960;
+            canvas.height = 576;
+            canvas.addEventListener('contextmenu', e => e.preventDefault());
+            // Keys only reach the game while the page has focus: when embedded, ask for a click.
+            var hint = document.getElementById('clickToPlay');
+            var focused = () => { hint.hidden = true; };
+            var blurred = () => { if (window.self !== window.top) hint.hidden = false; };
+            window.addEventListener('focus', focused);
+            window.addEventListener('blur', blurred);
+            document.addEventListener('pointerdown', () => { window.focus(); canvas.focus(); focused(); });
+            if (!document.hasFocus()) blurred();
+            window.requestAnimationFrame(tickJS);
+        };
+        // Keys the game uses that the browser would otherwise act on: Tab (moves focus away),
+        // space and arrows (scroll), F1 (help), F5 (reload; in the game it makes a new world).
+        window.addEventListener('keydown', e => {
+            if (['Tab', ' ', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'F1', 'F5'].indexOf(e.key) > -1) e.preventDefault();
+        });
+        window.addEventListener('wheel', e => e.preventDefault(), { passive: false });
+    </script>
+</body>
+</html>

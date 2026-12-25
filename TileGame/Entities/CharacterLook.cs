@@ -45,7 +45,7 @@ public sealed class CharacterRig
 
     public static CharacterRig Load(Texture2D sheet, string jsonPath)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(jsonPath));
+        using var doc = JsonDocument.Parse(GameFiles.ReadAllText(jsonPath));
         var r = doc.RootElement;
         Point P(JsonElement e) => new(e[0].GetInt32(), e[1].GetInt32());
         var views = new[] { "S", "E", "N" };

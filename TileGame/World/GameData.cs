@@ -94,8 +94,7 @@ public static class GameData
 
     public static void Load(string path = null)
     {
-        path ??= Path.Combine(AppContext.BaseDirectory, "Content", "data", "game.json");
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        using var doc = JsonDocument.Parse(path == null ? GameFiles.ReadAllText("Content/data/game.json") : File.ReadAllText(path));
         var root = doc.RootElement;
         Infos.Clear(); Rules.Clear(); Stations.Clear();
 

@@ -1,0 +1,14 @@
+html, body { margin: 0; height: 100%; background: #121410; overflow: hidden; }
+body { font-family: ui-monospace, "JetBrains Mono", monospace; color: #d8d2bc; }
+#canvasHolder { position: fixed; inset: 0; display: grid; place-items: center; background: #121410; }
+/* Keep the 960x576 picture's shape at any size, scaled in whole pixels' worth of sharpness. */
+#theCanvas { width: min(100vw, calc(100vh * 960 / 576)); height: auto; aspect-ratio: 960 / 576;
+  image-rendering: pixelated; image-rendering: crisp-edges; outline: none; touch-action: none; }
+#loading { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; }
+#loading p { margin: 0; font-size: 28px; letter-spacing: 0.08em; text-transform: uppercase; }
+#loading p.sub { margin-top: 10px; font-size: 14px; letter-spacing: 0.04em; text-transform: none; color: #8f8a78; }
+#clickToPlay { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 14px;
+  background: rgba(0, 0, 0, 0.7); border: 1px solid #5a5446; border-radius: 6px; font-size: 14px; pointer-events: none; }
+#blazor-error-ui { display: none; position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px;
+  background: #3a1f1a; color: #f3d9cf; font-size: 14px; }
+#blazor-error-ui a { color: #ffb38a; }

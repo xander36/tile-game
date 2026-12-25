@@ -31,9 +31,9 @@ public static class Sfx
 
     public static void Load(string dir)
     {
-        var path = Path.Combine(dir, "sounds.json");
-        if (!File.Exists(path)) return;
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var path = dir + "/sounds.json";
+        if (!GameFiles.Exists(path)) return;
+        using var doc = JsonDocument.Parse(GameFiles.ReadAllText(path));
         var cache = new Dictionary<string, Clip>();
         foreach (var e in doc.RootElement.GetProperty("events").EnumerateObject())
         {
@@ -42,11 +42,12 @@ public static class Sfx
             {
                 if (!cache.TryGetValue(f, out var clip))
                 {
-                    var file = Path.Combine(dir, f + ".wav");
-                    if (!File.Exists(file)) continue;
-                    clip = new Clip { Pcm = ReadWav(file) };
+                    var file = dir + "/" + f + ".wav";
+                    if (!GameFiles.Exists(file)) continue;
+                    var bytes = GameFiles.ReadAllBytes(file);
+                    clip = new Clip { Pcm = ReadWav(bytes) };
                     if (_device)
-                        try { clip.Fx = SoundEffect.FromFile(file); }
+                        try { clip.Fx = SoundEffect.FromStream(new MemoryStream(bytes)); }
                         catch (Exception) { _device = false; }      // no audio hardware: stay silent
                     cache[f] = clip;
                 }
@@ -91,9 +92,8 @@ public static class Sfx
         return true;
     }
 
-    private static float[] ReadWav(string file)
+    private static float[] ReadWav(byte[] b)
     {
-        var b = File.ReadAllBytes(file);
         int p = 12;
         while (p + 8 <= b.Length)
         {
