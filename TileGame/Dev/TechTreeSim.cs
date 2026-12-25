@@ -655,15 +655,25 @@ public static class TechTreeSim
         From(hx + 4, hy + 1, Direction.South); Give(WorldObjectType.Wattle, 8);
         Do("RAISE WALL");
         Check(Ht(hx + 4, hy + 1) == Houses.MaxStoreys && Labels().Contains("RAISE WALL: AS HIGH AS IT GOES"), "three storeys is as high as a wall goes");
+        Check(Houses.Pieces(_o, hx + 4, hy + 1).Where(q => q.Look is Houses.Look.Face or Houses.Look.Step).ToList()
+                  is [{ Look: Houses.Look.Step, Row: 2, Col: 1 | 4 }],
+            "a part raised above the room in front of it shows its upper floor there, not a wall: back wall above, side wall's end");
+        From(hx + 4, hy + 1, Direction.South); Give(WorldObjectType.Window);
+        Check(Labels().Contains("FIT WINDOW: NO WALL FACE FREE HERE"), "no window on a room's inside step");
+        _a.Held = null; Give(WorldObjectType.Wattle, 8);
         _a.Held = null;
         Check(Do("TAKE DOWN WALL") && Ht(hx + 4, hy + 1) == 2 && _a.Held == new Stack(WorldObjectType.Wattle), "the top storey comes down onto the stack");
 
         var fr = Faces(hx + 2, front);
         Check(fr.Count == 2 && fr[0] is { Col: Houses.Mid, Row: 1, Up: 0 } && fr[1] is { Col: Houses.Mid, Row: 0, Up: 1 }
-              && Top(hx + 2, front) is { Look: Houses.Look.Cap, Up: 2, Col: 3, Row: 2 },
-            "a front column draws its two storeys' faces and a bare cap above them, joined back and to the sides");
-        Check(Faces(hx + 2, hy + 1).Count == 0 && Top(hx + 2, hy + 1) is { Look: Houses.Look.Cap, Up: 2 } && Faces(hx, front)[1].Col == Houses.Left,
+              && Top(hx + 2, front) is { Look: Houses.Look.Rim, Up: 2, Col: 3, Row: 2 },
+            "a front column draws its two storeys' faces and a rim above them, the room running on back and to the sides");
+        Check(Faces(hx + 2, hy + 1).Count == 0 && Top(hx + 2, hy + 1) is { Look: Houses.Look.Rim, Up: 2 } && Faces(hx, front)[1].Col == Houses.Left,
             "the back row's faces hide behind the front's; its top draws over the ground behind; the ends take edge posts");
+        Check(Houses.Pieces(_o, hx + 2, front).Any(q => q is { Look: Houses.Look.Floor, Row: 1 })
+              && Houses.Pieces(_o, hx + 2, hy + 1).Any(q => q is { Look: Houses.Look.Inner, Col: 0 })
+              && Houses.Pieces(_o, hx + 2, front).Any(q => q is { Look: Houses.Look.Inner, Col: 1 }),
+            "bare, the block is a room open to the sky: the back wall's inside, the boards of the upper floor");
 
         From(hx, front, Direction.North); Give(WorldObjectType.Thatch, 8);
         Check(Do("BUILD ROOF") && Houses.PieceAt(_o, hx, front).Roof == WorldObjectType.ThatchRoof && _a.Held == new Stack(WorldObjectType.Thatch, 7),
@@ -673,23 +683,25 @@ public static class TechTreeSim
         for (int x = hx; x < hx + 5; x++)
             foreach (int y in new[] { hy + 1, front })
                 if (Houses.PieceAt(_o, x, y).Roof == null) On(x, y, WorldObjectType.Thatch, "BUILD ROOF", front);
-        Check(Top(hx, hy + 1) is { Look: Houses.Look.Roof, Col: Houses.Left, Row: Houses.Ridge } && Top(hx + 2, front) is { Col: Houses.Mid, Row: Houses.Eave }
-              && Top(hx + 4, front) is { Col: Houses.Right, Row: Houses.Eave } && Faces(hx + 2, front)[1].Shade,
-            "one roof over the block: ridge at the back, eave at the front, edges at the ends, the top storey in its shadow");
+        Check(Top(hx, hy + 1) is { Look: Houses.Look.Roof, Mask: Houses.E | Houses.S } && Top(hx + 2, front).Mask == (Houses.N | Houses.E | Houses.W)
+              && Top(hx + 4, front).Mask == (Houses.N | Houses.W) && Faces(hx + 2, front)[1].Shade,
+            "one roof over the block: ridge at the back, eave at the front, verges at the ends, the top storey in its shadow");
         Check(Houses.All(_o).Count == 0, "no door, no house yet");
 
         From(hx, front, Direction.North); Give(WorldObjectType.Door);
-        Check(Labels().Contains("FIT DOOR: DOORS GO ON THE BOTTOM STOREY, OFF THE CORNERS"), "a door won't go on a corner, and says why");
+        Check(Labels().Contains("FIT DOOR"), "a door can go on any bottom storey's face, a corner too");
         _a.X = hx + 1;
         Check(Do("FIT DOOR") && Houses.PieceAt(_o, hx + 1, front).Storeys[0].Fit == Houses.Door && _a.Held == null, "fit a door on the bottom storey");
         var house = Houses.All(_o).FirstOrDefault();
         Check(house is { W: 5, H: 2, Storeys: 2, Room: 2 } && house.Door == new Point(hx + 1, front) && house.Name == "HOUSE 5x2, 2 STOREYS",
             "roofed columns with a door: a HOUSE 5x2, 2 storeys, room for 2 (20 storey-tiles)");
         _a.X = hx + 2; Give(WorldObjectType.Window);
-        Check(Do("FIT WINDOW") && Houses.PieceAt(_o, hx + 2, front).Storeys[0].Fit == Houses.WinL && Houses.PieceAt(_o, hx + 3, front).Storeys[0].Fit == Houses.WinR,
-            "a window takes two wall faces side by side");
+        Check(Labels().Contains("FIT WINDOW: GROUND") && Labels().Contains("FIT WINDOW: UPSTAIRS"), "a window: pick the storey it goes on");
+        Check(Do("FIT WINDOW: GROUND") && Houses.PieceAt(_o, hx + 2, front).Storeys[0].Fit == Houses.WinL && Houses.PieceAt(_o, hx + 3, front).Storeys[0].Fit == Houses.WinR,
+            "with room, a window takes two wall faces side by side");
         Give(WorldObjectType.Window);
-        Check(Do("FIT WINDOW") && Houses.PieceAt(_o, hx + 2, front).Storeys[1].Fit == Houses.WinL, "the next window goes on the storey above");
+        Check(!Labels().Contains("FIT WINDOW: GROUND") && Do("FIT WINDOW: UPSTAIRS") && Houses.PieceAt(_o, hx + 2, front).Storeys[1].Fit == Houses.WinL,
+            "the ground floor's taken: the next goes upstairs");
         _a.X = hx + 1; _a.Y = front + 2; Give(WorldObjectType.Wattle, 8);
         Check(Labels().Contains("BUILD WALL: THE DOOR'S IN THE WAY"), "no wall in front of a door");
 
@@ -701,14 +713,28 @@ public static class TechTreeSim
         var huts = _o.AllObjects().Where(p => p.Obj.Type == WorldObjectType.Hut).ToList();
         foreach (var (x, y, o) in huts) _o.Remove(x, y, o);
         Houses.InUse = () => new[] { tenant.Hut.Value };
+        From(hx + 1, front, Direction.North); _a.Held = null;
+        Check(Labels().Contains("TAKE DOWN ROOF: SOMEONE LIVES HERE") && Labels().Contains("TAKE DOOR: SOMEONE LIVES HERE"),
+            "not the roof over a lived-in house's door, nor the door itself");
         From(hx, front, Direction.North); _a.Held = null;
-        Check(Labels().Contains("TAKE DOWN ROOF: SOMEONE LIVES HERE"), "a lived-in house can't be taken down");
-        From(hx + 5, front, Direction.North); Give(WorldObjectType.Wattle, 8);
-        Check(Labels().Contains("BUILD WALL: SOMEONE LIVES HERE"), "nor have a bare wall joined onto it");
+        Check(Do("TAKE DOWN ROOF") && Houses.All(_o) is [{ Tiles.Count: 9 }], "but a roof tile at the end can come off: it's still their home");
+        Check(Do("BUILD ROOF") && Houses.All(_o) is [{ Tiles.Count: 10 }], "and go back on");
+        From(hx + 5, front, Direction.North); Give(WorldObjectType.Bricks, 8);
+        Check(Do("BUILD WALL") && Houses.All(_o) is [{ Tiles.Count: 10 }] && Faces(hx + 4, front)[0].Col == Houses.Right,
+            "a garden wall can join onto a lived-in house: bare walls stand apart from it, with their own edge");
+        _a.Held = null; Do("TAKE DOWN WALL");
         Check(Villager.Arrival(_map, _o, new[] { tenant }, new Point(ox + 6, oy + 5)) != null, "room for 2: with one moved in, it still draws a wanderer");
         var second = new Villager(new Vector2((ox + 5) * 16, (oy + 5) * 16), null, null);
         second.Join(house.Door);
         Check(Villager.Arrival(_map, _o, new[] { tenant, second }, new Point(ox + 6, oy + 5)) == null, "full: no more wanderers for it");
+        Houses.InUse = () => new[] { tenant.Hut.Value, second.Hut.Value };
+        From(hx, front, Direction.North); _a.Held = null; Do("TAKE DOWN ROOF");
+        From(hx, hy + 1, Direction.South); _a.Held = null; Do("TAKE DOWN ROOF");
+        From(hx + 1, hy + 1, Direction.South); _a.Held = null;
+        Check(Houses.All(_o) is [{ Room: 2 }] && Labels().Contains("TAKE DOWN ROOF: SOMEONE LIVES HERE"),
+            "with two living there, the roof can come in only as far as leaves room for two");
+        From(hx, hy + 1, Direction.South); Give(WorldObjectType.Thatch, 8); Do("BUILD ROOF");
+        From(hx, front, Direction.North); Give(WorldObjectType.Thatch, 8); Do("BUILD ROOF");
         Houses.InUse = oldUse;
         foreach (var (x, y, o) in huts) _o.TryPlace(x, y, o);
 
@@ -721,8 +747,13 @@ public static class TechTreeSim
         _a.Held = null;
         Check(Do("TAKE DOWN WALL") && Do("TAKE DOWN WALL") && Houses.PieceAt(_o, hx, front) == null && _a.Held == new Stack(WorldObjectType.Wattle, 2),
             "then the storeys, top down, until the tile is open ground again");
-        Check(Houses.PieceAt(_o, hx + 1, front)?.Storeys[0].Fit == Houses.None && CountArea(hx - 1, front - 1, hx + 3, front + 2, WorldObjectType.Door) == 1
-              && Houses.All(_o).Count == 0, "the door, now on a corner, drops off: no longer a house");
+        Check(Houses.PieceAt(_o, hx + 1, front)?.Storeys[0].Fit == Houses.Door && Houses.All(_o) is [{ Tiles.Count: 9 }],
+            "the door, now on the corner, still shows and stays: what's left is still a house");
+        int windowsBefore = CountArea(hx - 3, front - 4, hx + 8, front + 5, WorldObjectType.Window);
+        From(hx + 3, front + 1, Direction.North); Give(WorldObjectType.Wattle, 8);
+        Check(Do("BUILD WALL") && Houses.PieceAt(_o, hx + 2, front).Storeys[0].Fit == Houses.None && Houses.PieceAt(_o, hx + 3, front).Storeys[0].Fit == Houses.None
+              && CountArea(hx - 3, front - 4, hx + 8, front + 5, WorldObjectType.Window) == windowsBefore + 1,
+            "a wall built in front of a window hides it: the window, both halves, drops off as one");
 
         // Raw walls: any shape, a storey at a time, materials mixed.
         ClearArea(ox, oy, ox + 6, oy + 5);
@@ -733,7 +764,8 @@ public static class TechTreeSim
             "a stepped brick wall: the pier's upper storey stands alone, each top capped on its own");
         From(ox + 1, oy + 3, Direction.North); Give(WorldObjectType.StoneBlocks, 8);
         Check(Do("RAISE WALL") && Houses.PieceAt(_o, ox + 1, oy + 3).Storeys[1].Wall == WorldObjectType.StoneWall && Faces(ox + 1, oy + 3)[1].Type == WorldObjectType.StoneWall
-              && Faces(ox + 2, oy + 3)[1].Col == Houses.Right, "a stone storey on a brick one: storeys can be different materials");
+              && Faces(ox + 2, oy + 3)[1].Col == Houses.Single && Faces(ox + 1, oy + 3)[1].Col == Houses.Single && Top(ox + 1, oy + 3).Mask == 0,
+            "a stone storey on a brick one: storeys can be different materials, and where they meet each has its edge");
         _a.Held = null;
         Check(Do("TAKE DOWN WALL") && _a.Held == new Stack(WorldObjectType.StoneBlocks), "and each comes back as what it was made of");
 
@@ -743,9 +775,41 @@ public static class TechTreeSim
                                          (ox + 1, oy + 3, 1), (ox + 2, oy + 3, 1), (ox + 3, oy + 3, 1) })
             _o.TryPlace(x, y, Houses.Column(WorldObjectType.PlankWall, h, WorldObjectType.ShingleRoof));
         _o.Touch();
-        Check(Top(ox + 2, oy + 2) is { Col: Houses.Right, Row: Houses.Eave } && Top(ox + 3, oy + 2) is { Col: Houses.Single, Row: Houses.Ridge }
-              && Top(ox + 2, oy + 3) is { Col: Houses.Mid, Row: Houses.Eave } && Faces(ox + 2, oy + 2) is [{ Up: 1 }],
+        Check(Top(ox + 2, oy + 2).Mask == (Houses.N | Houses.W) && Top(ox + 3, oy + 2).Mask == Houses.S
+              && Top(ox + 2, oy + 3).Mask == (Houses.E | Houses.W) && Faces(ox + 2, oy + 2) is [{ Up: 1 }],
             "a tall roof beside a low one: two roofs with their own edges, one eave along the wing, the tall upper storey showing over it");
+        ClearArea(ox, oy, ox + 6, oy + 5);
+
+        // Any shape of roof: a ring round a yard, one row deep at the back, and a tower through it.
+        void Put(int x, int y, int h, WorldObjectType? roof) => _o.TryPlace(x, y, Houses.Column(WorldObjectType.StoneWall, h, roof));
+        foreach (var (x, y) in new[] { (1, 1), (2, 1), (3, 1), (4, 1), (1, 2), (4, 2), (1, 3), (2, 3), (3, 3), (4, 3) })
+            Put(ox + x, oy + y, 1, WorldObjectType.SlateRoof);
+        _o.Touch();
+        Check(Top(ox + 1, oy + 1).Mask == (Houses.E | Houses.S) && Top(ox + 2, oy + 1).Mask == (Houses.E | Houses.W)
+              && Top(ox + 1, oy + 2).Mask == (Houses.N | Houses.S) && Faces(ox + 2, oy + 1) is [{ Up: 0 }],
+            "a roof round a yard: the back row runs on into the sides, with an eave over the yard and the wall under it showing");
+        Check(Houses.All(_o).Count == 0, "no door yet");
+        Houses.PieceAt(_o, ox + 2, oy + 3).Storeys[0].Fit = Houses.Door;
+        _o.Touch();
+        Check(Houses.All(_o) is [{ Tiles.Count: 10, W: 4, H: 3 }], "with a door it's a house, yard and all");
+        From(ox + 2, oy + 1, Direction.South); _a.Held = null;
+        Check(Do("TAKE DOWN ROOF"), "take one roof tile off the back row...");
+        Give(WorldObjectType.StoneBlocks, 8);
+        Check(Do("RAISE WALL") && Do("RAISE WALL") && Houses.All(_o) is [{ Tiles.Count: 9 }] && Faces(ox + 2, oy + 1).Count == 3,
+            "...and raise a tower there: it stands bare through the roof, and the rest is still a house");
+        Check(Top(ox + 1, oy + 1).Mask == Houses.S && Top(ox + 3, oy + 1).Mask == Houses.E && Top(ox + 4, oy + 1).Mask == (Houses.W | Houses.S),
+            "the roof either side of the tower ends against it");
+        ClearArea(ox, oy, ox + 6, oy + 5);
+
+        // A tower one tile wide takes a narrow window, on whichever storey you pick.
+        Put(ox + 2, oy + 2, 3, null);
+        _o.Touch();
+        From(ox + 2, oy + 2, Direction.North); Give(WorldObjectType.Window);
+        Check(Labels().Contains("FIT WINDOW: GROUND") && Labels().Contains("FIT WINDOW: TOP STOREY") && Do("FIT WINDOW: TOP STOREY")
+              && Houses.PieceAt(_o, ox + 2, oy + 2).Storeys[2].Fit == Houses.WinS && Faces(ox + 2, oy + 2)[2].Fit == Houses.WinS,
+            "a window on a tower one tile wide: a narrow one, on the top storey");
+        _a.Held = null;
+        Check(Do("TAKE WINDOW") && _a.Held == new Stack(WorldObjectType.Window), "and it comes off again");
         ClearArea(ox, oy, ox + 6, oy + 5);
     }
 

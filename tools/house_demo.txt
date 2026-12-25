@@ -69,13 +69,13 @@ caption A DOOR ON THE BOTTOM STOREY
 goto 11 3 E
 act PICK
 goto 7 7 N
-act FIT
+act FIT_DOOR
 wait 0.4
-caption A WINDOW GOES WHERE IT FITS: UPSTAIRS
+caption PICK A STOREY FOR THE WINDOW
 goto 11 5 E
 act PICK
-goto 7 7 N
-act FIT
+goto 8 7 N
+act FIT_WINDOW:_UPSTAIRS
 wait 0.8
 
 caption YOU CAN WALK BEHIND IT

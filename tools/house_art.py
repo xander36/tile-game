@@ -5,14 +5,21 @@ you carry. Every pixel is drawn here, in the grammar of tools/tech_art.py: light
 short muted ramps, outlines in the object's own colour, weathered rather than clean.
 
     python3 tools/house_art.py                 # writes TileGame/Content/objects/blend/*.png
-    python3 tools/house_art.py --preview DIR   # also writes an enlarged sample street
+    python3 tools/house_art.py --preview DIR   # also writes an enlarged sheet of the carried items
+    # see the pieces in the game: cd TileGame && NP_DEMO=walls dotnet run (Dev/DemoVillage.WallTest)
 
-Sheets the engine reads specially (columns: left edge, middle, right edge, single tile):
-  <material>_roof.png  64x48  rows ridge, slope, eave
-  <material>_wall.png  64x32  rows upper storey, bottom storey (the front face of a column)
-  <material>_wall_top.png 64x64  a bare wall's top: frame = mask of joined sides N1 E2 S4 W8
-  door_fit.png         16x16  over a bottom-row wall tile
-  window_fit.png       32x16  over two wall tiles side by side (left half, right half)
+Sheets the engine reads specially:
+  <material>_roof.png  64x64  frame = mask of sides the same roof runs on, N1 E2 S4 W8
+  <material>_wall.png  64x32  rows upper storey, bottom storey (the front face of a column);
+                              columns left edge, middle, right edge, single tile
+  <material>_wall_top.png 128x80  a bare wall's top: left 64x64 solid tops, frame = mask of joined
+                              sides N1 E2 S4 W8; right 64x64 the rims of a shell (a block two
+                              or more each way, an open room) by the same mask; bottom row the
+                              room's earth floor, the back wall's inner face, inside-corner
+                              notches, an upper floor's boards
+  door_fit.png         16x16  over a bottom-storey wall tile
+  window_fit.png       48x16  a wide window over two wall tiles (left half, right half), then a
+                              narrow one over a single tile
 Each piece's pattern repeats exactly every tile, so pieces join seamlessly side by side and stacked.
 """
 import argparse
@@ -100,22 +107,25 @@ def roof_fill(kind, x, y, row):
 ROW_LIGHT = (1.06, 1.0, 0.93)         # ridge row, slope, eave: the roof darkens toward you
 
 
-def roof_piece(kind, col, row):
+def roof_piece(kind, mask):
+    """One tile of roof. mask: the sides (N1 E2 S4 W8) where the same roof runs on. Where none runs
+    on behind, the ridge; none in front, the eave's lip; none beside, a verge."""
     cv = Canvas(T, T)
     p = {'thatch': STRAW, 'shingle': SHINGLE, 'slate': SLATE}[kind]
-    top = 4 if row == 0 else 0                                # ridge row: see-through above the cap
-    bottom = 13 if row == 2 else 16
-    left = col in (LEFT, SINGLE)
-    right = col in (RIGHT, SINGLE)
+    ridge, eave = not mask & 1, not mask & 4
+    left, right = not mask & 8, not mask & 2
+    row = 0 if ridge and not eave else 2 if eave and not ridge else 1
+    top = 4 if ridge else 0                                   # ridge: see-through above the cap
+    bottom = 13 if eave else 16
     cells = set()
     for y in range(top, bottom):
         for x in range(T):
-            if row == 0 and y == top and ((left and x == 0) or (right and x == T - 1)):
+            if ridge and y == top and ((left and x == 0) or (right and x == T - 1)):
                 continue                                      # rounded top corners
             cells.add((x, y))
     for (x, y) in cells:
         cv.put(x, y, tone(roof_fill(kind, x, y, row), ROW_LIGHT[row]))
-    if row == 0:
+    if ridge:
         for x in range(T):                                    # the ridge cap
             if (x, top) in cells:
                 cv.put(x, top, p['ramp'][-2] if kind != 'thatch' else STRAW['ramp'][-1])
@@ -123,7 +133,7 @@ def roof_piece(kind, col, row):
             cv.put(x, top + 2, p['ramp'][1])
             if kind == 'thatch' and x % 4 == 1:
                 cv.put(x, top + 1, LASHING[1])                # spars pinning the ridge
-    if row == 2:
+    if eave:
         for x in range(T):                                    # the eave's lip
             if kind == 'thatch':
                 # the cut edge of the thatch: a thick ragged fringe, stalk ends catching the light
@@ -144,7 +154,7 @@ def roof_piece(kind, col, row):
             cv.put(0, y, p['outline']); cv.put(1, y, p['ramp'][-1] if y % 3 else p['ramp'][-2])
         if right and cv.get(T - 1, y)[3]:
             cv.put(T - 1, y, p['outline']); cv.put(T - 2, y, p['ramp'][0])
-    if row == 0:
+    if ridge:
         for x in range(T):
             if cv.get(x, top)[3]:
                 cv.put(x, top - 1, p['outline'])
@@ -152,15 +162,15 @@ def roof_piece(kind, col, row):
             cv.put(1, top, p['outline'])
         if right:
             cv.put(T - 2, top, p['outline'])
-    grime(cv, 7 + row * 3 + col, 0.12)
+    grime(cv, 7 + mask, 0.12)
     return cv
 
 
 def roof_sheet(kind):
-    sheet = Image.new('RGBA', (4 * T, 3 * T))
-    for row in range(3):
-        for col in range(4):
-            sheet.alpha_composite(roof_piece(kind, col, row).image(), (col * T, row * T))
+    """Sixteen roof tiles, frame (mask % 4, mask // 4) like the wall tops."""
+    sheet = Image.new('RGBA', (4 * T, 4 * T))
+    for mask in range(16):
+        sheet.alpha_composite(roof_piece(kind, mask).image(), ((mask % 4) * T, (mask // 4) * T))
     return sheet
 
 
@@ -315,10 +325,123 @@ def cap_tile(kind, mask):
     return cv
 
 
+# A bare top two or more tiles across both ways is a shell: a rim of wall round an open room. You
+# look down past the rim at the back wall's inner face, in shade, and the floor of the top storey
+# below it: earth on the ground, boards upstairs.
+RIM = 4                                                       # the wall's thickness seen from above
+EARTH = pal('1c160f', '2a2117', '382c1f', '463828', '544431')  # the trodden floor of a room not yet roofed
+
+
+def floor_tile():
+    cv = Canvas(T, T)
+    for y in range(T):
+        for x in range(T):
+            v = 0.45 + 0.16 * (noise(x // 2, y // 2, 41) - 0.5) + 0.08 * (noise(x, y, 42) - 0.5)
+            c = ramp(EARTH, v)
+            if noise(x, y, 43) > 0.94:
+                c = STRAW['ramp'][1]                          # a wisp of straw trodden in
+            elif noise(x // 3, y, 44) > 0.93:
+                c = EARTH['ramp'][0]
+            cv.put(x, y, c)
+    return cv
+
+
+def boards_tile():
+    """An upper floor, laid but not yet roofed over: boards running across, in the room's shade."""
+    cv = Canvas(T, T)
+    for y in range(T):
+        for x in range(T):
+            row = y // 4
+            joint = (x + 6 * row) % 16
+            v = 0.42 + 0.14 * (noise((x + 6 * row) // 16, row, 45) - 0.5) + 0.06 * (noise(x, y, 46) - 0.5)
+            c = ramp(WOOD, v)
+            if y % 4 == 3 or joint == 15:
+                c = WOOD['ramp'][0]                           # the gaps between boards and at their ends
+            elif y % 4 == 0:
+                c = tone(c, 1.08)
+            cv.put(x, y, tone(c, 0.82))
+    return cv
+
+
+def inner_face(kind):
+    """The inside of the back wall, one storey: the face pattern, deep in the room's shade."""
+    cv = wall_piece(kind, MID, 0)
+    for y in range(T):
+        for x in range(T):
+            cv.put(x, y, tone(cv.get(x, y), 0.5 - 0.04 * (y / T)))
+    return cv
+
+
+def rim_tile(kind, mask, notch=None):
+    """A shell's rim. mask: the sides (N1 E2 S4 W8) where the room runs on into the next tile; a rim
+    stands on every other side. notch: instead, only the rim's corner square at that corner
+    (0 NE, 1 SE, 2 SW, 3 NW), for the inside corner of an L where both sides run on."""
+    cv = Canvas(T, T)
+    e = EDGE[kind]
+    if notch is None:
+        def rim(x, y):
+            return (not mask & 1 and y < RIM) or (not mask & 4 and y >= T - RIM) \
+                or (not mask & 8 and x < RIM) or (not mask & 2 and x >= T - RIM)
+    else:
+        east, south = notch in (0, 1), notch in (1, 2)
+        def rim(x, y):
+            return (x >= T - RIM if east else x < RIM) and (y >= T - RIM if south else y < RIM)
+    for y in range(T):
+        for x in range(T):
+            if not rim(x, y):
+                continue
+            c = cap_fill(kind, x, y)
+            inside = lambda dx, dy: 0 <= x + dx < T and 0 <= y + dy < T and not rim(x + dx, y + dy)
+            if inside(0, 1):
+                c = tone(c, 1.22)                             # the arris the inner face hangs from
+            elif inside(0, -1):
+                c = e['outline']                              # the front wall's back edge, seen past
+            elif inside(1, 0):
+                c = tone(c, 0.78)
+            elif inside(-1, 0):
+                c = tone(c, 1.12)
+            cv.put(x, y, c)
+    if notch is None:                                         # the outer edges, as on a solid top
+        if not mask & 1:
+            for x in range(T):
+                cv.put(x, 0, e['outline'])
+        if not mask & 8:
+            for y in range(T):
+                cv.put(0, y, e['outline']); cv.put(1, y, tone(cv.get(1, y), 1.18))
+        if not mask & 2:
+            for y in range(T):
+                cv.put(T - 1, y, e['outline'])
+        if not mask & 4:
+            for x in range(T):
+                cv.put(x, T - 1, tone(cv.get(x, T - 1), 1.25))
+        # the west wall's shadow falls across the room; a little under the back wall's arris too
+        for y in range(T):
+            for x in range(T):
+                if rim(x, y):
+                    continue
+                a = 0
+                if not mask & 8 and x - RIM < 3:
+                    a = (110, 70, 35)[x - RIM]
+                if not mask & 1 and y == RIM:
+                    a = max(a, 60)
+                if a:
+                    cv.put(x, y, (0, 0, 0, a))
+    grime(cv, 160 + mask + 20 * (notch or 0), 0.1)
+    return cv
+
+
 def cap_sheet(kind):
-    sheet = Image.new('RGBA', (4 * T, 4 * T))
+    """128x80: solid tops by mask (left 64x64), shell rims by mask (right 64x64), then a row of
+    earth floor, inner face, the four inside-corner notches (NE SE SW NW) and an upper floor."""
+    sheet = Image.new('RGBA', (8 * T, 5 * T))
     for mask in range(16):
         sheet.alpha_composite(cap_tile(kind, mask).image(), ((mask % 4) * T, (mask // 4) * T))
+        sheet.alpha_composite(rim_tile(kind, mask).image(), ((4 + mask % 4) * T, (mask // 4) * T))
+    sheet.alpha_composite(floor_tile().image(), (0, 4 * T))
+    sheet.alpha_composite(inner_face(kind).image(), (T, 4 * T))
+    sheet.alpha_composite(boards_tile().image(), (6 * T, 4 * T))
+    for c in range(4):
+        sheet.alpha_composite(rim_tile(kind, 15, notch=c).image(), ((2 + c) * T, 4 * T))
     return sheet
 
 
@@ -353,27 +476,26 @@ def door_fit():
     return cv
 
 
-def window_fit():
-    """A small shuttered opening straddling two wall tiles: a dim room behind a cross of mullions,
-    shutters folded back, a sill under it."""
-    cv = Canvas(2 * T, T)
-    x0, x1, y0, y1 = 11, 20, 4, 10
+def window_opening(cv, x0, x1, y0, y1, mullion):
+    """A small shuttered opening: a dim room behind mullions, shutters folded back, a sill under it."""
     for y in range(y0, y1 + 1):
         for x in range(x0, x1 + 1):
             c = GLASSLESS[0] if y > y0 + 2 else GLASSLESS[1]
             if x in (x0, x0 + 1) and y < y0 + 3:
                 c = GLASSLESS[2]
             cv.put(x, y, c)
-    for y in range(y0, y1 + 1):
-        cv.put(15, y, WOOD['ramp'][2]); cv.put(16, y, WOOD['ramp'][1])       # mullion
+    if mullion is not None:
+        for y in range(y0, y1 + 1):
+            cv.put(mullion, y, WOOD['ramp'][2]); cv.put(mullion + 1, y, WOOD['ramp'][1])
     for x in range(x0, x1 + 1):
         cv.put(x, 7, WOOD['ramp'][2])
     for y in range(y0 - 1, y1 + 2):
         cv.put(x0 - 1, y, WOOD['outline']); cv.put(x1 + 1, y, WOOD['outline'])
     for x in range(x0 - 1, x1 + 2):
         cv.put(x, y0 - 1, WOOD['ramp'][0])
+    mid = (x0 + x1 + 1) // 2
     for x in range(x0 - 2, x1 + 3):
-        cv.put(x, y1 + 1, WOOD['ramp'][3] if x < 16 else WOOD['ramp'][2])    # sill
+        cv.put(x, y1 + 1, WOOD['ramp'][3] if x < mid else WOOD['ramp'][2])   # sill
         cv.put(x, y1 + 2, WOOD['outline'])
     for (sx, lit) in ((x0 - 4, True), (x1 + 2, False)):                       # shutters
         for y in range(y0 - 1, y1 + 1):
@@ -382,9 +504,16 @@ def window_fit():
                 if y in (y0 + 1, y1 - 1):
                     c = WOOD['ramp'][0]
                 cv.put(x, y, c)
-            cv.put(sx - (0 if lit else -2), y, WOOD['outline']) if False else None
         for y in range(y0 - 1, y1 + 1):
             cv.put(sx if lit else sx + 2, y, WOOD['outline'])
+
+
+def window_fit():
+    """Windows in a wall's face: a wide one straddling two tiles, then a narrow one on a single
+    tile, for a wall one tile wide."""
+    cv = Canvas(3 * T, T)
+    window_opening(cv, 11, 20, 4, 10, 15)
+    window_opening(cv, 2 * T + 6, 2 * T + 9, 4, 10, None)
     return cv
 
 
@@ -665,53 +794,6 @@ def build():
     return imgs
 
 
-def street(imgs, plans):
-    """Lays out sample houses the way the engine picks pieces (a copy of Houses.Frame)."""
-    W, H = 40, 12
-    grass = (78, 96, 60, 255)
-    im = Image.new('RGBA', (W * T, H * T), grass)
-    cells = {}
-    for (ox, oy, rows, roof, wall) in plans:
-        for j, line in enumerate(rows):
-            for i, ch in enumerate(line):
-                if ch != '.':
-                    cells[(ox + i, oy + j)] = (ch, roof, wall)
-    kind = lambda x, y: ('R' if cells[(x, y)][0] == 'R' else 'W') if (x, y) in cells else ''
-
-    def roof_row(x, y):
-        return 2 if kind(x, y + 1) != 'R' else 0 if kind(x, y - 1) != 'R' else 1
-
-    def joins(x, y, dx):
-        return kind(x, y) == 'R' and kind(x + dx, y) == 'R' and (roof_row(x, y) == roof_row(x + dx, y) or joins(x, y - 1, dx))
-
-    def col(l, r):
-        return SINGLE if l and r else LEFT if l else RIGHT if r else MID
-    for (x, y), (ch, roof, wall) in sorted(cells.items(), key=lambda kv: kv[0][1]):
-        if ch == 'R':
-            c, r, sheet = col(not joins(x, y, -1), not joins(x, y, 1)), roof_row(x, y), imgs[roof + '_roof']
-        else:
-            c, r, sheet = col(kind(x - 1, y) != 'W', kind(x + 1, y) != 'W'), 0 if kind(x, y + 1) == 'W' else 1, imgs[wall + '_wall']
-        im.alpha_composite(sheet.crop((c * T, r * T, c * T + T, r * T + T)), (x * T, y * T))
-        if ch == 'W' and kind(x, y - 1) == 'R':
-            shade = Image.new('RGBA', (T, 2), (0, 0, 0, 77))
-            im.alpha_composite(shade, (x * T, y * T))
-        if ch == 'D':
-            im.alpha_composite(imgs['door_fit'], (x * T, y * T))
-        if ch == 'L':
-            im.alpha_composite(imgs['window_fit'], (x * T, y * T))
-    return im
-
-
-SAMPLES = [
-    (1, 2, ['RRR', 'RRR', 'WDW'], 'thatch', 'wattle'),
-    (6, 1, ['RRRRR', 'RRRRR', 'RRRRR', 'WLWWW', 'WWWDW'], 'shingle', 'plank'),
-    (13, 1, ['RRRRRR', 'RRRRRR', 'RRRRRR', 'WLWWLW', 'WWDWWW'], 'slate', 'stone'),
-    (21, 1, ['RRRR..', 'RRRR..', 'RRRRRR', 'WWWRRR', 'WDWWDW'], 'shingle', 'plank'),
-    (29, 3, ['RR...', 'RRRRR', 'WWRRR', 'WDWLW'], 'thatch', 'stone'),
-    (36, 4, ['R', 'W'], 'slate', 'wattle'),
-]
-
-
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--preview')
@@ -719,8 +801,6 @@ if __name__ == '__main__':
     imgs = build()
     if a.preview:
         os.makedirs(a.preview, exist_ok=True)
-        st = street(imgs, SAMPLES)
-        st.resize((st.width * 3, st.height * 3), Image.NEAREST).save(os.path.join(a.preview, 'houses.png'))
         items = ['workbench', 'wattle', 'thatch', 'plank_walling', 'shingles', 'stone_blocks', 'slates', 'door', 'window']
         sh = Image.new('RGBA', (len(items) * 20 + 4, 24), (78, 96, 60, 255))
         for i, n in enumerate(items):

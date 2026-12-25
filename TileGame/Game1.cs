@@ -314,6 +314,12 @@ public class Game1 : Game
             if (Environment.GetEnvironmentVariable("NP_DEMO") == "build") Dev.DemoVillage.BuildSite(_scenes[Scene.Overworld], _player);
             _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
         }
+        if (Environment.GetEnvironmentVariable("NP_DEMO") == "walls")
+        {
+            _currentScene = Scene.Overworld;
+            Dev.DemoVillage.WallTest(_scenes[Scene.Overworld], _player);
+            _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
+        }
 
         Automation.RegisterSpawners(_scenes[Scene.Overworld].Objects);
         Automation.PlayerHeld = () => _player.HeldType;
@@ -803,32 +809,93 @@ public class Game1 : Game
     // A built column (World/Houses.cs): each storey's face that shows, a door or window half fitted
     // over it, then its roof or bare cap on the row above, all drawn up from the column's own tile.
     // They sort at the column's tile, so they draw over anyone behind it: you walk behind a wall.
+    private const int ShellRim = 4;   // a shell's rim, as drawn in <wall>_top.png (tools/house_art.py RIM)
     private void AddColumn(List<(float SortY, Action Draw)> drawables, WorldObjectMap objects, Vector2 pos,
         List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies)
     {
         const int T = TileMap.TileSize;
         int x = (int)(pos.X / T), y = (int)(pos.Y / T);
         float sort = pos.Y + T;
+        var steps = new List<Action>();   // one drawable, in order: a shell's floor under its rim
         foreach (var piece in Houses.Pieces(objects, x, y))
         {
-            var sheet = piece.Look == Houses.Look.Cap ? _capSheets.GetValueOrDefault(piece.Type)
-                : _objectSprites.GetValueOrDefault(piece.Type);
+            bool top = piece.Look is not (Houses.Look.Face or Houses.Look.Roof);
+            if (piece.Look == Houses.Look.Step)
+            {
+                AddStep(steps, piece, new Point((int)pos.X, (int)pos.Y - piece.Up * T), bodies, sort);
+                continue;
+            }
+            var sheet = top ? _capSheets.GetValueOrDefault(piece.Type) : _objectSprites.GetValueOrDefault(piece.Type);
             if (sheet == null) continue;
             var dest = new Rectangle((int)pos.X, (int)pos.Y - piece.Up * T, T, T);
             var src = new Rectangle(piece.Col * T, piece.Row * T, T, T);
+            Rectangle? seam = null;
+            switch (piece.Look)
+            {
+                case Houses.Look.Rim: src.X += 4 * T; break;
+                case Houses.Look.Floor: src = new Rectangle(piece.Row == 1 ? 6 * T : 0, 4 * T, T, T); break;
+                case Houses.Look.Notch: src = new Rectangle((2 + piece.Col) * T, 4 * T, T, T); break;
+                case Houses.Look.Inner:
+                {
+                    // the top storey of the back wall's inside, hanging from its rim: Col tiles back
+                    int faceTop = ShellRim - T * piece.Col;
+                    int y0 = Math.Max(0, faceTop), y1 = Math.Min(T, faceTop + T);
+                    src = new Rectangle(T, 4 * T + y0 - faceTop, T, y1 - y0);
+                    dest = new Rectangle(dest.X, dest.Y + y0, T, y1 - y0);
+                    if (faceTop + T <= T) seam = new Rectangle(dest.X, dest.Bottom - 1, T, 1);
+                    break;
+                }
+            }
             Texture2D fit = null; Rectangle fitSrc = default;
             if (piece.Fit == Houses.Door) { fit = _doorFit; fitSrc = new Rectangle(0, 0, T, T); }
-            else if (piece.Fit is Houses.WinL or Houses.WinR) { fit = _windowFit; fitSrc = new Rectangle(piece.Fit == Houses.WinL ? 0 : T, 0, T, T); }
+            else if (piece.Fit is Houses.WinL or Houses.WinR or Houses.WinS)
+            {
+                fit = _windowFit;
+                fitSrc = new Rectangle(piece.Fit == Houses.WinL ? 0 : piece.Fit == Houses.WinR ? T : 2 * T, 0, T, T);
+            }
             bool veil = bodies.Any(b => sort > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
             var tint = veil ? Color.White * 0.55f : Color.White;
             bool shade = piece.Shade;
-            drawables.Add((sort, () =>
+            steps.Add(() =>
             {
                 _spriteBatch.Draw(sheet, dest, src, tint);
+                if (seam is { } line)                        // where the inner face meets the floor
+                    _spriteBatch.Draw(_hud.Pixel, line, Color.Black * (veil ? 0.25f : 0.5f));
                 if (fit != null) _spriteBatch.Draw(fit, dest, fitSrc, tint);
                 if (shade) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, T, 2), Color.Black * (veil ? 0.15f : 0.3f));
-            }));
+            });
         }
+        if (steps.Count > 0) drawables.Add((sort, () => { foreach (var step in steps) step(); }));
+    }
+
+    // Inside an open room, a part raised above the part in front of it: storey Row's floor seen from
+    // above in place of its face (boards, a beam along the front edge), under the bottom of the back
+    // wall's inside, and the ends of the side walls where the room ends left or right.
+    private void AddStep(List<Action> steps, Houses.Piece piece, Point at, List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies, float sort)
+    {
+        const int T = TileMap.TileSize;
+        var cap = _capSheets.GetValueOrDefault(piece.Type);
+        var wall = _objectSprites.GetValueOrDefault(piece.Type);
+        if (cap == null || wall == null) return;
+        var dest = new Rectangle(at.X, at.Y, T, T);
+        bool veil = bodies.Any(b => sort > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40);
+        var tint = veil ? Color.White * 0.55f : Color.White;
+        int row = piece.Row == 0 ? T : 0;
+        steps.Add(() =>
+        {
+            _spriteBatch.Draw(cap, dest, new Rectangle(6 * T, 4 * T, T, T), tint);
+            if ((piece.Col & 1) != 0)
+            {
+                _spriteBatch.Draw(cap, new Rectangle(at.X, at.Y, T, ShellRim), new Rectangle(T, 5 * T - ShellRim, T, ShellRim), tint);
+                _spriteBatch.Draw(_hud.Pixel, new Rectangle(at.X, at.Y + ShellRim - 1, T, 1), Color.Black * (veil ? 0.25f : 0.5f));
+            }
+            _spriteBatch.Draw(cap, new Rectangle(at.X, at.Y + T - 3, T, 2), new Rectangle(6 * T, 4 * T, T, 2), tint * 1.2f);
+            _spriteBatch.Draw(_hud.Pixel, new Rectangle(at.X, at.Y + T - 1, T, 1), Color.Black * (veil ? 0.3f : 0.6f));
+            if ((piece.Col & 2) != 0)
+                _spriteBatch.Draw(wall, new Rectangle(at.X, at.Y, ShellRim, T), new Rectangle(0, row, ShellRim, T), tint);
+            if ((piece.Col & 4) != 0)
+                _spriteBatch.Draw(wall, new Rectangle(at.X + T - ShellRim, at.Y, ShellRim, T), new Rectangle(3 * T - ShellRim, row, ShellRim, T), tint);
+        });
     }
 
     // A toast the moment a house stands complete: "HOUSE 4x3: ROOM FOR 2".

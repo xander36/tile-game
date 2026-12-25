@@ -5,7 +5,7 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (186 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (202 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
 Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
@@ -118,32 +118,47 @@ replaced footing):
 - pieces come down from the top: hold E with empty hands (or holding more of the same) to TAKE DOWN
   the roof, then each storey onto its own stack, until the tile is open ground again. TAKE DOOR /
   TAKE WINDOW lift fittings off first (the highest first).
-Raw walls take any shape: lines, enclosures, stepped walls, a tower on its own. A door goes on a
-bottom storey's face, off the corners (FIT DOOR); a window on two faces side by side on the same
-storey, off the corners, the lowest storey it fits (so with the door in, the next window goes
-upstairs).
+Raw walls take any shape: lines, enclosures, stepped walls, a tower on its own. A door goes on any
+bottom storey's face (FIT DOOR), a corner too. A window goes on any face that shows, at the storey
+you pick (FIT WINDOW: GROUND / UPSTAIRS / TOP STOREY, Q to choose): a wide one over two faces side
+by side where the next face along is free, else a narrow one, so a tower one tile wide takes windows
+too. Doors and windows go on front faces only: side and back faces aren't seen from this view.
 
 Seen from the front and above, a column h storeys high draws its front face over h rows and its top
 on the row above them, over the ground behind it. That ground stays open: you walk behind a wall or
 a house and it draws over you, turning see-through. How each piece is drawn comes from its neighbours:
 - face: a storey's face shows where the column in front of it is lower; its ends take edge posts
-  where the next face along doesn't show; the bottom storey has a plinth; a roof's top storey sits
-  in the eave's shadow.
-- roof: roofed columns at the same height, side by side or front to back, are one roof: front row
-  the eave, back row the ridge, rows between the slope. Rows side by side join when they're the same
-  kind of row or the row behind them joined, so a lower wing in front keeps its own eave and a taller
-  block beside a low one shows its upper storey over it.
-- cap: a bare top joins the bare tops of the same height around it (`<wall>_top.png`, 16 frames by
-  which sides join).
-A door or window that no longer fits after a change drops off onto the ground. Nothing is built in
-front of a door, or where it would wall you in.
+  where the next face along doesn't show or is another material; the bottom storey has a plinth; a
+  roof's top storey sits in the eave's shadow.
+- roof: columns at the same height under the same roof are one roof. Each tile takes one of 16
+  frames from the sides the roof runs on: where none runs on behind, the ridge; in front, the eave's
+  lip; beside, a verge. So any shape works: an L, a ring round a yard (the eave over the yard, the
+  inner wall showing), a roof one row deep, a tower standing through it. A lower wing in front keeps
+  its own eave, a taller block beside a low one shows its upper storey over it, and thatch beside
+  shingle meets at a verge.
+- cap: a bare top joins the bare tops of the same height and material around it, the same way
+  (`<wall>_top.png`).
+- shell: bare columns in a block at least two across both ways (some may be roofed already) are a
+  room open to the sky, whatever height each has reached, so a house half built looks like walls
+  going up round a room, not a raised slab. Each draws a rim of wall on its open sides (at its own
+  height), the back wall's inside in shade below the rim, and the floor of its top storey: earth on
+  the ground, boards upstairs. Where the room steps down, the lower back wall shows at the higher
+  part's row; a part raised above the part in front of it shows its upper floor there (a beam along
+  the front edge, the side walls' ends), not a wall, so nothing fits on it ("NO WALL FACE FREE
+  HERE"). A wall one tile thick, or a lone tower up through a roof, keeps a solid top.
+A door or window that no longer shows after a change (a wall built in front of it) drops off onto
+the ground, a wide window as one. Nothing is built in front of a door, or where it would wall you in.
 
-A group of columns, all roofed, with a door, is a house: a toast names it ("HOUSE 4x2, 2 STOREYS: ROOM
-FOR 2"). It's a home like a hut, with room for a villager for every 8 storeys of it (each tile counts
-its storeys): a free house draws wanderers and takes recruits. A house someone lives in can't be
-taken down or have a bare wall joined onto it. Huts stay: a hut kit is still the quick early shelter.
-Art: `tools/house_art.py` (sheets of 4 columns: left, middle, right, single; roof rows
-ridge/slope/eave, wall rows upper/bottom storey; caps by mask).
+A group of roofed columns with a door among them is a house: a toast names it ("HOUSE 4x2, 2
+STOREYS: ROOM FOR 2"). Bare walls touching it (a garden wall, a tower through the roof) stand on
+their own and don't spoil it, and a single roofed tower with a door is a house of one tile. It's a
+home like a hut, with room for a villager for every 8 storeys of it (each tile counts its storeys):
+a free house draws wanderers and takes recruits. A lived-in house can still be changed so long as
+everyone in it keeps a home with room: not the door, nor the roof over it, nor so much roof that
+there's no longer room for them ("SOMEONE LIVES HERE"). Huts stay: a hut kit is still the quick
+early shelter. Art: `tools/house_art.py` (wall sheets of 4 columns: left, middle, right, single,
+rows upper/bottom storey; roofs and caps 16 frames by mask, the top sheet also holding a shell's
+rims, floors and inner face; a wide and a narrow window).
 
 ## Renewal
 
@@ -206,8 +221,13 @@ time per part of the update when a script ends.
   player holding bricks to build more.
 - `NP_DEMO=build` clears a building site beside the village with wattle and thatch in stacks, a door
   and a window; `tools/house_demo.txt` builds a 4x2 house there a tile at a time: the footprint
-  first, raised to two storeys (the back row from behind), roofed, the door, a window that goes
-  upstairs, and a walk behind it.
+  first, raised to two storeys (the back row from behind), roofed, the door, a window put upstairs,
+  and a walk behind it.
+- `NP_DEMO=walls` is a test yard on the bare overworld (`DemoVillage.WallTest`): one house at
+  every stage of building, odd shapes (an L, a courtyard, a tower through a roof, roofs stepping up
+  and down), a brick yard, heights in a checkerboard, mixed materials, a one-tile tower house, a
+  two-wide house with its door on the corner, a roof half thatch and half shingle. Look round it
+  with `NP_WARP=12,6`, `12,13`, `12,20` and `24,20`.
 
 ## Not yet (deliberately)
 

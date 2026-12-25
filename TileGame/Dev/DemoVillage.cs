@@ -167,6 +167,86 @@ public static class DemoVillage
         player.Held = new Stack(WorldObjectType.Wattle, 8);
     }
 
+    // NP_DEMO=walls: a test yard of walls and houses at every stage of building and in odd shapes,
+    // on the bare overworld, for checking how columns draw. Four screens: NP_WARP=12,6 12,13 12,20 24,20.
+    // Rows back to front: a digit is a bare column that many storeys high, a letter a/b/c a roofed
+    // one 1/2/3 high, '.' open ground.
+    public static void WallTest(SceneState scene, Player player)
+    {
+        var o = scene.Objects;
+        void Clear(int x, int y) { foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w); o.SetFloor(x, y, null); }
+        for (int y = 2; y <= 24; y++)
+            for (int x = 2; x <= 30; x++) if (y != 15) Clear(x, y);
+        void Build(int x0, int y0, WorldObjectType wall, WorldObjectType roof, params string[] rows)
+        {
+            for (int j = 0; j < rows.Length; j++)
+                for (int i = 0; i < rows[j].Length; i++)
+                {
+                    char ch = rows[j][i];
+                    if (ch == '.') continue;
+                    bool roofed = ch is >= 'a' and <= 'c';
+                    o.TryPlace(x0 + i, y0 + j, Houses.Column(wall, roofed ? ch - 'a' + 1 : ch - '0', roofed ? roof : null));
+                }
+            o.Touch();
+        }
+        void Fit(int x, int y, int storey, byte fit) { Houses.PieceAt(o, x, y).Storeys[storey].Fit = fit; o.Touch(); }
+        void Window(int x, int y, int storey) { Fit(x, y, storey, Houses.WinL); Fit(x + 1, y, storey, Houses.WinR); }
+        var (wa, th) = (WorldObjectType.WattleWall, WorldObjectType.ThatchRoof);
+        var (pl, sh) = (WorldObjectType.PlankWall, WorldObjectType.ShingleRoof);
+        var (st, sl) = (WorldObjectType.StoneWall, WorldObjectType.SlateRoof);
+        var br = WorldObjectType.BrickWall;
+
+        // One 4x2 house, stage by stage, left to right and down.
+        Build(3, 3, wa, th, "1111", "11..");
+        Build(8, 3, wa, th, "1111", "1111");
+        Build(13, 3, wa, th, "1111", "2211");
+        Build(18, 3, wa, th, "2222", "1122");
+        Build(3, 7, wa, th, "2222", "2222");
+        Build(8, 7, wa, th, "bb22", "bb22");
+        Build(13, 7, wa, th, "bbbb", "22bb");
+        Build(18, 7, wa, th, "bbbb", "bbbb");
+        Fit(19, 8, 0, Houses.Door); Window(20, 8, 1);
+        // Odd shapes: an L, a courtyard, a tower through a roof, rising to the back, falling to the back.
+        Build(3, 11, pl, sh, "b..", "b..", "bbb");
+        Build(7, 11, pl, sh, "aaaa", "a..a", "aaaa");
+        Build(12, 11, st, sl, "a3a", "aaa");
+        Build(16, 11, st, sl, "ccc", "bbb", "aaa");
+        Build(20, 11, st, sl, "aa", "cc");
+
+        // Walls: a brick yard, heights in a checkerboard, roofs on every other column, single columns.
+        Build(3, 16, br, th, "11111", "1...1", "1...1", "11.11");
+        Build(9, 16, br, th, "121", "212", "121");
+        Build(13, 16, pl, sh, "a1a1", "1a1a");
+        Build(13, 19, pl, sh, "1.2.3", ".....", "a.b.c");
+        // A house with a garden wall joined to its side, and a wall one tile wide running back.
+        Build(19, 16, pl, sh, "bbb", "bbb");
+        Build(22, 17, br, sh, "1111");
+        Fit(20, 17, 0, Houses.Door);
+        Build(27, 16, st, sl, "2", "2", "2", "2");
+        Build(29, 16, st, sl, "1", "2", "3", "2");
+        // Storeys of mixed stuff: brick on stone, planks on brick, stone on wattle.
+        void Stack(int x, int y, params WorldObjectType[] walls)
+        {
+            var c = Houses.Column(walls[0], 1);
+            foreach (var w in walls.Skip(1)) c.Storeys.Add(new Storey(w));
+            o.TryPlace(x, y, c);
+            o.Touch();
+        }
+        Stack(19, 21, st, br); Stack(20, 21, st, br); Stack(21, 21, br, pl, pl); Stack(22, 21, wa, st);
+        Stack(19, 22, st); Stack(20, 22, st); Stack(21, 22, br); Stack(22, 22, wa);
+        // A tower one tile wide, roofed, with a door and narrow windows: a house of one tile. A house
+        // two tiles wide, its door on the corner. One roof half thatch, half shingle: two roofs, one house.
+        Build(3, 21, st, sl, "c");
+        Fit(3, 21, 0, Houses.Door); Fit(3, 21, 1, Houses.WinS); Fit(3, 21, 2, Houses.WinS);
+        Build(5, 21, pl, sh, "aa", "aa");
+        Fit(5, 22, 0, Houses.Door); Fit(6, 22, 0, Houses.WinS);
+        Build(8, 21, wa, th, "bb", "bb");
+        Build(10, 21, wa, sh, "bb", "bb");
+        Fit(9, 22, 0, Houses.Door); Window(9, 22, 1);
+        o.Touch();
+        player.WarpTo(new Vector2(13 * 16, 14 * 16));
+    }
+
     private static void Recruit(Villager v, Point hut, Stack item, bool give)
     {
         v.Join(hut);
