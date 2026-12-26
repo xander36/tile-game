@@ -52,10 +52,10 @@ public abstract class Creature : Entity
 
         // Abandon any in-progress tile glide before the free knockback nudge, otherwise the next
         // AdvanceStep would re-lerp from the stale pre-hit path and erase the knockback visually.
-        SnapPosition(Position);
+        SnapPosition(Position, Level, Lift);
         for (int i = 0; i < 10; i++)
             TryMove(knockbackDir, map, objects);
-        SnapPosition(RoundToNearestTile(Position));
+        SnapPosition(RoundToNearestTile(Position), Level, Lift);
     }
 
     protected void TickTimers(float dt)

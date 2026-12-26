@@ -58,7 +58,7 @@ public sealed class Playthrough : ScriptBot
             int idx = _goals.Index;
             tries = idx == last ? tries + 1 : 0;
             last = idx;
-            if (tries >= 4) { Stuck = g.Title; Warn($"STUCK at goal {idx + 1}: {g.Title}"); yield break; }
+            if (tries >= 6) { Stuck = g.Title; Warn($"STUCK at goal {idx + 1}: {g.Title}"); yield break; }
             yield return $"caption {idx + 1}/{Goals.All.Length} {g.Title}";
             foreach (var l in Achieve(g.Title)) yield return l;
             for (int i = 0; i < 4 && _goals.Index == idx; i++) yield return "wait 0.5";
@@ -676,7 +676,7 @@ public sealed class Playthrough : ScriptBot
 
     // The things in the way, nearest first, on the way to t that takes out the fewest of them
     // (null if even that can't get there).
-    private List<Point> ObstaclesTo(Point t)
+    private List<Point> ObstaclesTo(Point t, Func<WorldObjectType, bool> atHand = null)
     {
         var cost = new Dictionary<Point, int> { [Me] = 0 };
         var prev = new Dictionary<Point, Point>();
@@ -691,7 +691,7 @@ public sealed class Playthrough : ScriptBot
                 if (n == t) { prev[n] = c; return Path(n); }
                 int step;
                 if (!Obj.IsSolid(n.X, n.Y)) step = 0;
-                else if (Obj.GetAll(n.X, n.Y).All(o => !o.Info.Blocking || Clearable.Contains(o.Type))) step = 1;
+                else if (Obj.GetAll(n.X, n.Y).All(o => !o.Info.Blocking || Clearable.Contains(o.Type) && (atHand == null || atHand(o.Type)))) step = 1;
                 else continue;
                 int nc = cost[c] + step;
                 if (cost.TryGetValue(n, out var old) && old <= nc) continue;
@@ -712,16 +712,48 @@ public sealed class Playthrough : ScriptBot
     }
 
     // Cut, break or hunt a way through to t, as a player would.
+    // Something in the way that a tool in hand, or lying within reach, takes out.
+    // A beast in the way wanders off in a while, so it can always be waited out.
+    private bool ToolAtHand(WorldObjectType thing) =>
+        thing == WorldObjectType.Beast || ClearRule(thing) is not { } rule || ToolAtHandFor(rule.Held[1..]);
+
+    private bool ToolAtHandFor(string tag) =>
+        (Held is { } h && GameData.Info(h).Has(tag)) || Tools(tag).Any(t => Loose(t) != null || Buried(t) != null);
+
     private IEnumerable<string> ClearWayTo(Point t)
     {
-        if (ObstaclesTo(t) is not { Count: > 0 and <= 8 } obs) yield break;
+        var obs = ObstaclesTo(t);
+        // The way with fewest in it needs a tool there's none of to hand (trees and no axe, shut in):
+        // go the way that can be cleared with what there is, if there's one. (Asked once a kind: it's a
+        // search of everything in reach.)
+        var known = new Dictionary<WorldObjectType, bool>();
+        bool AtHand(WorldObjectType k) => known.TryGetValue(k, out var v) ? v : known[k] = ToolAtHand(k);
+        if (obs != null && !obs.All(o => Obj.GetAll(o.X, o.Y).Where(x => x.Info.Blocking).All(x => AtHand(x.Type)))
+            && ObstaclesTo(t, AtHand) is { Count: > 0 } handy)
+            obs = handy;
+        if (obs is not { Count: > 0 and <= 8 }) yield break;
         Console.Error.WriteLine($"{Tag}: clearing {obs.Count} thing(s) out of the way to {t} (t={_clock:0}s)");
-        foreach (var o in obs)
+        foreach (var at in obs)
             for (int k = 0; k < 3; k++)                          // a tree leaves a stump to grub out
             {
+                var o = at;
+                // a beast that shied off a step or two (backed up a dead end): after it
+                if (k > 0 && !Obj.GetAll(o.X, o.Y).Any(x => Clearable.Contains(x.Type))
+                    && Obj.AllObjects().Where(p => p.Obj.Type == WorldObjectType.Beast && Math.Max(Math.Abs(p.X - at.X), Math.Abs(p.Y - at.Y)) <= 2
+                            && Dirs.Any(d => Reach().ContainsKey(new Point(p.X, p.Y) + d)))
+                        .Select(p => (Point?)new Point(p.X, p.Y)).FirstOrDefault() is { } fled)
+                    o = fled;
                 var thing = Obj.GetAll(o.X, o.Y).FirstOrDefault(x => Clearable.Contains(x.Type));
                 if (thing == null || ClearRule(thing.Type) is not { } rule) break;
                 string tag = rule.Held[1..];
+                bool BeastThere() => Obj.GetAll(o.X, o.Y).Any(x => x.Type == WorldObjectType.Beast);
+                // shut in a little pocket by a beast, with nothing to hand to hunt it with: give it a while
+                // to wander off (there may be no making anything in there)
+                if (thing.Type == WorldObjectType.Beast && !ToolAtHandFor(tag) && Reach().Count < 30)
+                {
+                    for (int i = 0; i < 12 && BeastThere(); i++) yield return "wait 1";
+                    if (!BeastThere()) break;
+                }
                 foreach (var l in HoldTool(tag)) yield return l;
                 if (Held is not { } h || !GameData.Info(h).Has(tag)) { Warn($"no {tag} to clear the {thing.Type}"); yield break; }
                 if (!Dirs.Any(d => Reach().ContainsKey(o + d))) yield break;
@@ -917,6 +949,9 @@ public sealed class Playthrough : ScriptBot
         if (StationAt("blast_furnace") is not { } bf) yield break;
         var rec = GameData.Stations["blast_furnace"][0];
         foreach (var l in FireEngine()) yield return l;               // keep it fed
+        // (a way had to be cleared to it first: go back and load it)
+        if (Obj.AllObjects().FirstOrDefault(p => p.Obj.Type == WorldObjectType.SteamEngine).Obj is { } e0 && e0.CountOf(WorldObjectType.Coal) == 0 && !e0.On)
+            foreach (var l in FireEngine()) yield return l;
         int before = Count(WorldObjectType.IronIngot);
         foreach (var l in Craft("blast_furnace", rec)) yield return l;
         var eng = Obj.AllObjects().FirstOrDefault(p => p.Obj.Type == WorldObjectType.SteamEngine).Obj;

@@ -15,6 +15,21 @@ public abstract class Entity
 
     public bool IsMoving => _stepProgress < 1f;
 
+    // Height (World/Heights.cs): the storey this entity stands at, and how high it's drawn (storeys,
+    // easing between levels mid-step; half a storey up on a flight of stairs). Only the player
+    // leaves the ground: everyone else keeps Level 0.
+    public int Level { get; protected set; }
+    public float Lift { get; private set; }
+    private float _liftFrom, _liftTo;
+    public Vector2 DrawAt => Position - new Vector2(0, Lift * TileMap.TileSize);
+
+    // How a step from one tile to the next goes: by the ground's rule (the tile must be clear),
+    // let through whatever stands there (the inside of a house, the top of a wall), or blocked;
+    // and the level and lift it lands at.
+    public enum StepKind { Ground, Pass, Block }
+    protected virtual (StepKind Kind, int Level, float Lift) StepRule(TileMap map, WorldObjectMap objects, Point from, Point to) =>
+        (StepKind.Ground, 0, 0f);
+
     // Bodies (the player, villagers) never share a tile: a step into a tile another body stands on,
     // or is stepping into, doesn't start. Game1 supplies the current scene's bodies.
     public virtual bool IsBody => false;
@@ -52,12 +67,17 @@ public abstract class Entity
         if (IsMoving) return false;
 
         var to = Position + direction * TileMap.TileSize;
-        if (Overlaps(to, map, objects)) return false;
+        var rule = StepRule(map, objects, TileOf(Position), TileOf(to));
+        if (rule.Kind == StepKind.Block) return false;
+        if (rule.Kind == StepKind.Ground && Overlaps(to, map, objects)) return false;
         if (IsBody && !squeeze && BodyAt(TileOf(to).X, TileOf(to).Y, this)) return false;
 
         _stepFrom = Position;
         _stepTo = to;
         _stepProgress = 0f;
+        _liftFrom = Lift;
+        _liftTo = rule.Lift;
+        Level = rule.Level;
         return true;
     }
 
@@ -66,6 +86,9 @@ public abstract class Entity
         if (!IsMoving) return;
         _stepProgress = Math.Min(1f, _stepProgress + speed * dt / TileMap.TileSize);
         Position = Vector2.Lerp(_stepFrom, _stepTo, _stepProgress);
+        // dropping off an edge you fall, slow then fast; on a level or up stairs it's even
+        float t = _liftTo < _liftFrom - 0.5f ? _stepProgress * _stepProgress : _stepProgress;
+        Lift = MathHelper.Lerp(_liftFrom, _liftTo, t);
     }
 
     protected static Vector2 DirectionVectorFor(Direction dir) => dir switch
@@ -79,9 +102,11 @@ public abstract class Entity
 
     // For placing Position directly outside the stepping system (respawn/warp/knockback) so a
     // stale in-flight glide can't overwrite the new position on the next AdvanceStep call.
-    protected void SnapPosition(Vector2 pos)
+    protected void SnapPosition(Vector2 pos, int level = 0, float lift = 0f)
     {
         Position = pos;
+        Level = level;
+        Lift = _liftFrom = _liftTo = lift;
         _stepFrom = _stepTo = RoundToNearestTile(pos);
         _stepProgress = 1f;
     }

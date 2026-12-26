@@ -20,6 +20,7 @@ Sheets the engine reads specially:
   door_fit.png         16x16  over a bottom-storey wall tile
   window_fit.png       48x16  a wide window over two wall tiles (left half, right half), then a
                               narrow one over a single tile
+  stairs_flight.png    16x32  a flight of steps up one storey, drawn up from its own tile
 Each piece's pattern repeats exactly every tile, so pieces join seamlessly side by side and stacked.
 """
 import argparse
@@ -776,6 +777,69 @@ def window_item():
 
 # ------------------------------------------------------------------ build
 
+# ------------------------------------------------------------------ stairs
+# A flight of stone steps up one storey (World/Heights.cs), laid at the foot of a face and climbing
+# north onto its top. Seen from the front and above, a flight one tile deep and one storey high
+# spans two tiles of screen: four steps, each a tread (lit, facing the sky) over a riser (in shade),
+# between cheek walls lit on the left.
+
+def stair_tread(x, y):
+    v = 0.78 + 0.1 * (noise(x // 5, y // 4, 201) - 0.5) + 0.04 * (noise(x, y, 202) - 0.5)
+    return ramp(DRESSED, v)
+
+
+def stair_riser(x, y, i):
+    if x % 8 == (3 + 4 * (i % 2)) % 8:
+        return DRESSED['ramp'][0]                             # the joint between blocks
+    v = 0.42 + 0.1 * (noise(x // 4, i, 203) - 0.5) + 0.05 * (noise(x, y, 204) - 0.5)
+    return ramp(DRESSED, v)
+
+
+def stairs_flight():
+    cv = Canvas(T, 2 * T)
+    for i in range(4):                                        # i = 0 the bottom step
+        top = 2 * T - 8 * (i + 1)
+        for y in range(top, top + 8):
+            for x in range(T):
+                if y < top + 4:
+                    c = stair_tread(x, y)
+                    if y == top:
+                        c = tone(c, 1.12)                     # the nosing catches the light
+                else:
+                    c = stair_riser(x, y, i)
+                    if y == top + 4:
+                        c = tone(c, 0.7)                      # shadow under the nosing
+                cv.put(x, y, c)
+    for y in range(2 * T):                                    # cheek walls
+        for x, lit in ((0, True), (1, True), (T - 2, False), (T - 1, False)):
+            c = DRESSED['ramp'][3 if lit else 1] if x in (1, T - 2) else DRESSED['outline']
+            if (y // 4) % 2 and x in (1, T - 2):
+                c = tone(c, 0.9)
+            cv.put(x, y, c)
+    grime(cv, 211, 0.12)
+    return cv
+
+
+def stairs_item():
+    """A short flight of stone steps, seen from the side."""
+    cv = Canvas(T, T)
+    ground_shadow(cv, 8.5, 14.8, 7, 1.4)
+    cells = set()
+    for i in range(3):
+        for x in range(3 + 3 * i, 14):
+            for y in range(11 - 3 * i, 14 - 3 * i):
+                cells.add((x, y))
+        for x in range(3 + 3 * i, 14):
+            for y in range(14 - 3 * i, 14):
+                cells.add((x, y))
+    for (x, y) in cells:
+        step_top = (x, y - 1) not in cells
+        c = ramp(DRESSED, 0.85 if step_top else 0.55 + 0.1 * (noise(x // 3, y // 3, 205) - 0.5))
+        cv.put(x, y, c)
+    outline_shape(cv, cells, DRESSED)
+    return cv
+
+
 def build():
     imgs = {
         'thatch_roof': roof_sheet('thatch'), 'shingle_roof': roof_sheet('shingle'), 'slate_roof': roof_sheet('slate'),
@@ -785,6 +849,7 @@ def build():
         'wattle': wattle_stack().image(), 'thatch': thatch_stack().image(), 'plank_walling': plank_stack().image(),
         'shingles': shingle_stack().image(), 'stone_blocks': block_stack().image(), 'slates': slate_stack().image(),
         'door': door_item().image(), 'window': window_item().image(),
+        'stairs': stairs_item().image(), 'stairs_flight': stairs_flight().image(),
         'brick_wall': wall_sheet('brick'), 'bricks': brick_stack().image(),
         'wattle_wall_top': cap_sheet('wattle'), 'plank_wall_top': cap_sheet('plank'),
         'stone_wall_top': cap_sheet('stone'), 'brick_wall_top': cap_sheet('brick'),
@@ -801,7 +866,7 @@ if __name__ == '__main__':
     imgs = build()
     if a.preview:
         os.makedirs(a.preview, exist_ok=True)
-        items = ['workbench', 'wattle', 'thatch', 'plank_walling', 'shingles', 'stone_blocks', 'slates', 'door', 'window']
+        items = ['workbench', 'wattle', 'thatch', 'plank_walling', 'shingles', 'stone_blocks', 'slates', 'door', 'window', 'stairs']
         sh = Image.new('RGBA', (len(items) * 20 + 4, 24), (78, 96, 60, 255))
         for i, n in enumerate(items):
             sh.alpha_composite(imgs[n], (4 + i * 20, 24 - imgs[n].height - 2))

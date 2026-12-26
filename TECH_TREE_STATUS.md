@@ -5,7 +5,7 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (206 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds, heights; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (224 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds, heights, walking up and in; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
 Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
@@ -32,7 +32,24 @@ neighbours'. Built columns (houses, walls) and natural rock both follow it. Rock
 heart of a mass, a storey within two tiles of open ground, two a little further in, three in the
 middle, so big masses are terraced mountains, higher ground lit a little brighter
 (`TileMap.RockHeight`; `terrain/blend/rock_columns.png` from `tools/quarter_art.py`). Collision
-is as before: all rock is solid, and its foot is still the cliff face stone is quarried from.
+is as before for everyone on the ground: all rock is solid, and its foot is still the cliff face
+stone is quarried from.
+
+The top of anything standing up is ground too, that many storeys up: the player walks along the top
+of a bare wall or a rock terrace (drawn lifted, over the tile underfoot). Off an edge you drop to
+whatever is lower, any height, no harm done. The only way up is STAIRS (2 stone blocks at the
+workbench): LAY STAIRS at the foot of a face and the flight climbs north onto its top, however high
+it is (a flight draws up the face, a storey for every two steps); its sides are walled, so it's
+used from the foot or the top. Stairs going nowhere are only in the way. A roof isn't walked on.
+Up on top of things, or on the stairs, you're out of reach of the ground: no work is done from up
+there, a swing hits nothing, and nothing on the ground comes after you. Villagers, animals and anyone
+pulling a cart keep to the ground. A wall taken away from under you leaves you on the ground.
+
+A house is a room you walk into: its door is the way in, stepping north from the front, and you
+move about inside freely; the other walls hold from inside as from out. Inside, the roof and the
+walls nearest you come away: the floor is boards, each wall is cut down to its top at floor level
+(open where the door is), and the back wall stands its full height, its inside in shade. Nothing is
+worked on from inside yet.
 
 ## Tools, items, sound
 

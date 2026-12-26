@@ -31,4 +31,5 @@ public enum WorldObjectType
     Workbench, Wattle, Thatch, PlankWalling, Shingles, StoneBlocks, Slates, Door, Window,
     WattleWall, ThatchRoof, PlankWall, ShingleRoof, StoneWall, SlateRoof,
     Bricks, BrickWall,           // fired in the kiln from clay
+    Stairs,                      // a flight up a storey, laid at the foot of a face (World/Heights.cs)
 }

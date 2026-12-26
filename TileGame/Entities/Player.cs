@@ -88,6 +88,36 @@ public class Player : Creature, IActor
 
     public void WarpTo(Vector2 position) => SnapPosition(position);
 
+    // Stand at the height of the tile underfoot (after a warp or a new world): on a wall top or rock
+    // if that's where you are, else on the ground.
+    public void Settle(TileMap map, WorldObjectMap objects)
+    {
+        var (level, lift) = Underfoot(map, objects);
+        SnapPosition(Position, level, lift);
+    }
+
+    // The level and lift of standing still on the tile underfoot.
+    private (int Level, float Lift) Underfoot(TileMap map, WorldObjectMap objects)
+    {
+        var t = Tile;
+        if (Heights.IsStairs(objects, t.X, t.Y)) return (0, Heights.StairsTop(map, objects, t.X, t.Y) / 2f);
+        int level = Heights.Surface(map, objects, t.X, t.Y) ?? 0;
+        return (level, level);
+    }
+
+    // Up on top of something, or on a flight of stairs: out of reach of the ground (no work to be done
+    // from up there, nothing to hit, and nothing on the ground can hit you). Inside a house, likewise
+    // nothing's worked on.
+    public bool Raised => Lift > 0;
+    public bool Indoors(WorldObjectMap objects) => Heights.Inside(objects, Tile, Lift) != null;
+    public Point Tile => new((int)MathF.Round(Position.X / TileMap.TileSize), (int)MathF.Round(Position.Y / TileMap.TileSize));
+
+    // The player walks inside houses and on top of things; a villager, or anyone pulling a cart,
+    // keeps to the ground (World/Heights.cs).
+    protected override (StepKind Kind, int Level, float Lift) StepRule(TileMap map, WorldObjectMap objects, Point from, Point to) =>
+        this is Villager || Hitched != null || objects == null ? base.StepRule(map, objects, from, to)
+            : Heights.Step(map, objects, from, Level, to);
+
     // Which art to draw with; Game1 sets it from the current art style. Null = the ARC sheets.
     public CharacterLook Look { get; set; }
 
@@ -95,7 +125,7 @@ public class Player : Creature, IActor
     // load, a tool held up while facing north), so UI placed above the player can clear it.
     public int HeadroomAbove(IReadOnlyDictionary<WorldObjectType, Texture2D> sprites)
     {
-        int top = (int)Position.Y;
+        int top = (int)DrawAt.Y;
         foreach (var p in Layout(sprites))
         {
             var b = SpriteBounds.Of(p.Tex, p.Src);
@@ -132,6 +162,7 @@ public class Player : Creature, IActor
         // Facing somewhere new starts the choice over at the first (most relevant) option.
         var faced = GetFacedTile();
         if (faced != _lastFaced) { _lastFaced = faced; _lastLabel = null; }
+        if (this is not Villager && (Raised || Indoors(objects))) { Options = new(); Choice = 0; return; }
         Options = Interactions.For(this, map, objects);
         if (CreatureOptions != null && Hitched == null) Options.InsertRange(0, CreatureOptions(this));
         // Something new took the top spot (a villager stepped in front, a station became ready):
@@ -149,6 +180,10 @@ public class Player : Creature, IActor
         TickTimers(dt);
         TickSwing(dt);
 
+        // Whatever was underfoot changed (a wall taken down from under you): stand where you are now.
+        if (!IsMoving && objects != null && this is not Villager && (Raised || Level > 0) && Underfoot(map, objects) != (Level, Lift))
+            Settle(map, objects);
+
         if (!IsFrozen)
         {
             HandleMovement(input, map, dt, objects);
@@ -158,7 +193,7 @@ public class Player : Creature, IActor
                 FreezeTimer = AttackDuration;
                 Swing();
                 if (Swinging) Sfx.Play("swing");
-                Attack(enemies, map, objects);
+                if (!Raised) Attack(enemies, map, objects);
             }
 
             RefreshOptions(map, objects);
@@ -249,7 +284,7 @@ public class Player : Creature, IActor
         bool squeeze = false;
         // Pushing against a villager who stands in the way: after a moment they make way, stepping
         // aside if they can, or squeezing past (the two swap places) in a one-tile pass.
-        if (this is not Villager && !IsMoving)
+        if (this is not Villager && !IsMoving && !Raised)
         {
             var dv = DirectionVectorFor(_facing);
             var ahead = new Point((int)MathF.Round(Position.X / TileMap.TileSize + dv.X), (int)MathF.Round(Position.Y / TileMap.TileSize + dv.Y));
@@ -359,6 +394,9 @@ public class Player : Creature, IActor
         return TryStartStep(DirectionVectorFor(d), map, objects);
     }
 
+    // Dev/sim: finish the step under way at once.
+    public void FinishStepForTest() => AdvanceStep(1f, 1e6f);
+
     public (int X, int Y) GetFacedTile()
     {
         var facedCenter = Position + new Vector2(TileMap.TileSize * 0.5f) + DirectionVectorFor(_facing) * TileMap.TileSize;
@@ -399,7 +437,7 @@ public class Player : Creature, IActor
 
             // The rig frame is taller than a cell: feet on the cell's bottom edge, head above it.
             var bodySrc = rig.Frame(pose, view, frame);
-            var bodyDest = new Rectangle((int)Position.X, (int)Position.Y + TileMap.TileSize - rig.FrameH, rig.FrameW, rig.FrameH);
+            var bodyDest = new Rectangle((int)DrawAt.X, (int)DrawAt.Y + TileMap.TileSize - rig.FrameH, rig.FrameW, rig.FrameH);
             var body = new Piece(rig.Sheet, bodySrc, bodyDest, fx, DrawColor);
             var hands = new Piece(rig.Sheet, rig.Frame(3, view, frame), bodyDest, fx, DrawColor);
             var hand = rig.Hold[view];
@@ -430,7 +468,7 @@ public class Player : Creature, IActor
         // tool, so the body itself switches sprite sheets, not just the item icon.
         var sheet = lifting && look.Lifting != null ? look.Lifting : look.Body;
         var src = new Rectangle((_animFrame % 2) * TileMap.TileSize, view * TileMap.TileSize, TileMap.TileSize, TileMap.TileSize);
-        var dest = new Rectangle((int)Position.X, (int)Position.Y, TileMap.TileSize, TileMap.TileSize);
+        var dest = new Rectangle((int)DrawAt.X, (int)DrawAt.Y, TileMap.TileSize, TileMap.TileSize);
         var arcBody = new Piece(sheet, src, dest, fx, DrawColor);
         if (item == null)
             pieces.Add(arcBody);
@@ -455,7 +493,7 @@ public class Player : Creature, IActor
                 var cell = ToolSwing.Get(item, octant);
                 int px = flip ? TileMap.TileSize - pivot.X : pivot.X;
                 var swung = new Piece(cell, cell.Bounds,
-                    new Rectangle((int)Position.X + px - ToolSwing.Pivot.X, (int)Position.Y + pivot.Y - ToolSwing.Pivot.Y, ToolSwing.Cell, ToolSwing.Cell),
+                    new Rectangle((int)DrawAt.X + px - ToolSwing.Pivot.X, (int)DrawAt.Y + pivot.Y - ToolSwing.Pivot.Y, ToolSwing.Cell, ToolSwing.Cell),
                     fx, Color.White);
                 if (behind) { pieces.Add(swung); pieces.Add(arcBody); }
                 else
@@ -485,7 +523,7 @@ public class Player : Creature, IActor
                 int x = cx - w / 2, y = cy - th / 2;
                 if (flip) { x = TileMap.TileSize - (x + w); mirrored = !mirrored; }
                 var tool = new Piece(carry.Back, carry.Back.Bounds,
-                    new Rectangle((int)Position.X + x, (int)Position.Y + y, w, th),
+                    new Rectangle((int)DrawAt.X + x, (int)DrawAt.Y + y, w, th),
                     mirrored ? SpriteEffects.FlipHorizontally : SpriteEffects.None, Color.White);
                 if (front) { pieces.Add(arcBody); pieces.Add(tool); }
                 else { pieces.Add(tool); pieces.Add(arcBody); }

@@ -949,6 +949,64 @@ public static class TechTreeSim
         Check(m.RockHeight(0, 7) == 0 && m.RockHeight(-1, 7) == Heights.MaxStoreys && m.RockHeight(1, 0) == 1,
             "open ground stands no height; off the map counts as tall rock (no face shows at the edge), rock along it as any other");
         Check(m.IsRock(7, 12) && m.IsCliffFace(7, 12) && !m.IsCliffFace(7, 11), "the foot of a cliff is still its face, where stone is quarried");
+        WalkChecks(m);
+    }
+
+    // Walking on raised ground and into houses (World/Heights.cs), on the rock test map: rock x 2..12,
+    // y 2..12 (a storey high at its edge), open ground in the two columns east of it and rows below.
+    private static void WalkChecks(TileMap m)
+    {
+        Console.WriteLine("-- Walking up and in");
+        var o = new WorldObjectMap();
+        var p = new Player(new Microsoft.Xna.Framework.Vector2(7 * 16, 14 * 16), null, null);
+        var oldBodies = Entity.Bodies;
+        Entity.Bodies = () => new Entity[] { p };
+        bool Go(Direction d) { if (!p.TryStepForTest(d, m, o)) return false; p.FinishStepForTest(); return true; }
+        bool At(int x, int y, int level, float lift) => p.Tile == new Microsoft.Xna.Framework.Point(x, y) && p.Level == level && p.Lift == lift;
+
+        Check(Go(Direction.North) && !Go(Direction.North) && At(7, 13, 0, 0), "rock a storey high can't be walked up onto from the ground");
+        Go(Direction.South);
+        var lay = new Actor { X = 7, Y = 14, Facing = Direction.North, Held = new Stack(WorldObjectType.Stairs) };
+        Interactions.For(lay, m, o).FirstOrDefault(x => x.Label == "LAY STAIRS")?.Do();
+        Check(lay.Held == null && Heights.IsStairs(o, 7, 13) && Heights.StairsTop(m, o, 7, 13) == 1, "stairs laid at the foot of the rock climb to its top");
+        Check(Go(Direction.North) && At(7, 13, 0, 0.5f) && p.Raised, "onto the stairs from their foot: half way up");
+        Check(Go(Direction.North) && At(7, 12, 1, 1f), "and up onto the rock, a storey up");
+        Check(Go(Direction.North) && At(7, 11, 1, 1f) && !Go(Direction.North), "along its top, but not up the next storey (no stairs)");
+        Check(Go(Direction.West) && Go(Direction.West) && Go(Direction.West) && Go(Direction.West) && At(3, 11, 1, 1f), "the top of the rock is ground to walk along");
+        Check(Go(Direction.West) && Go(Direction.West) && At(1, 11, 0, 0f) && !p.Raised, "off the edge you drop down to the ground");
+        p.WarpTo(new Microsoft.Xna.Framework.Vector2(6 * 16, 13 * 16));
+        Check(!Go(Direction.East) && At(6, 13, 0, 0), "a flight of stairs has walls at its sides");
+        p.WarpTo(new Microsoft.Xna.Framework.Vector2(7 * 16, 11 * 16)); p.Settle(m, o);
+        Check(At(7, 11, 1, 1f) && Go(Direction.South) && Go(Direction.South) && At(7, 13, 0, 0.5f) && Go(Direction.South) && At(7, 14, 0, 0), "and back down the way it climbs");
+        o.TryPlace(1, 14, new WorldObject(WorldObjectType.Stairs));
+        p.WarpTo(new Microsoft.Xna.Framework.Vector2(0 * 16, 14 * 16));
+        Check(Heights.StairsTop(m, o, 1, 14) == 0 && !Go(Direction.East), "stairs going nowhere are only in the way");
+
+        // A bare wall's top is walked on like rock; a roof isn't.
+        o.TryPlace(14, 10, Houses.Column(WorldObjectType.StoneWall, 2));
+        o.TryPlace(14, 11, Houses.Column(WorldObjectType.StoneWall, 1));
+        o.TryPlace(14, 12, new WorldObject(WorldObjectType.Stairs));
+        o.Touch();
+        p.WarpTo(new Microsoft.Xna.Framework.Vector2(14 * 16, 13 * 16));
+        Check(Go(Direction.North) && Go(Direction.North) && At(14, 11, 1, 1f) && !Go(Direction.North), "up stairs onto a wall's top; a taller wall behind it needs its own");
+        Check(Go(Direction.West) && At(13, 11, 0, 0), "and off its side to the ground");
+        p.WarpTo(new Microsoft.Xna.Framework.Vector2(14 * 16, 11 * 16)); p.Settle(m, o);
+        o.Remove(14, 11, Houses.PieceAt(o, 14, 11)); o.Touch(); p.Settle(m, o);
+        Check(At(14, 11, 0, 0), "a wall taken down from under you leaves you on the ground");
+
+        // A house: in through the door from the front, about inside, out the same way.
+        o.TryPlace(13, 5, Houses.Column(WorldObjectType.StoneWall, 1, WorldObjectType.SlateRoof));
+        o.TryPlace(14, 5, Houses.Column(WorldObjectType.StoneWall, 1, WorldObjectType.SlateRoof));
+        o.TryPlace(13, 6, Houses.Column(WorldObjectType.StoneWall, 1, WorldObjectType.SlateRoof));
+        o.TryPlace(14, 6, Houses.Column(WorldObjectType.StoneWall, 1, WorldObjectType.SlateRoof));
+        o.Touch(); Houses.PieceAt(o, 13, 6).Storeys[0].Fit = Houses.Door; o.Touch();
+        p.WarpTo(new Microsoft.Xna.Framework.Vector2(14 * 16, 7 * 16));
+        Check(Houses.At(o, 13, 6) != null && !Go(Direction.North), "a house's wall is still a wall from outside");
+        Check(Go(Direction.West) && Go(Direction.North) && At(13, 6, 0, 0) && p.Indoors(o), "in through the door");
+        Check(Go(Direction.North) && Go(Direction.East) && Go(Direction.South) && At(14, 6, 0, 0) && p.Indoors(o), "and about the room inside");
+        Check(!Go(Direction.South) && !Go(Direction.East), "the walls hold from inside too");
+        Check(Go(Direction.West) && Go(Direction.South) && At(13, 7, 0, 0) && !p.Indoors(o), "and out through the door again");
+        Entity.Bodies = oldBodies;
     }
 
     private static void WorldGenChecks()

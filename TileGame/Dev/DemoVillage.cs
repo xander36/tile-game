@@ -150,6 +150,21 @@ public static class DemoVillage
         player.Held = new Stack(WorldObjectType.Bricks, 8);
     }
 
+    // NP_DEMO=heights: the street of houses, with two flights of stairs to lay and empty hands
+    // (tools/heights_demo.txt walks into a house, up a tower and along a wall).
+    public static void Heights(SceneState scene, Player player)
+    {
+        var o = scene.Objects;
+        foreach (var (x, y) in new[] { (11, 9), (12, 9) })
+        {
+            foreach (var w in o.GetAll(x, y).ToList()) o.Remove(x, y, w);
+            o.SetFloor(x, y, null);
+            o.TryPlace(x, y, new WorldObject(WorldObjectType.Stairs));
+        }
+        o.Touch();
+        player.Held = null;
+    }
+
     // NP_DEMO=build: the village, with the open north-west cleared into a building site and the makings
     // of a four-wide house beside it: wattle and thatch in stacks, a door and a window.
     // tools/house_demo.txt builds it there a tile at a time: footprint x 6..9, rows 5..6, two storeys.

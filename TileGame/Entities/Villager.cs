@@ -41,8 +41,6 @@ public class Villager : Player
         _home = new Point((int)(start.X / TileMap.TileSize), (int)(start.Y / TileMap.TileSize));
     }
 
-    public Point Tile => new((int)MathF.Round(Position.X / TileMap.TileSize), (int)MathF.Round(Position.Y / TileMap.TileSize));
-
     // ------------------------------------------------------------------ talking to it
 
     // What the player can do facing this villager, given what the player holds.

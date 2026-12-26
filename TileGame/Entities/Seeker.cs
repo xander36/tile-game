@@ -54,7 +54,7 @@ public class Seeker : Creature
         if (_scanTimer <= 0f)
         {
             _scanTimer = ScanInterval;
-            _hasTarget = !player.IsDead &&
+            _hasTarget = !player.IsDead && !player.Raised &&
                          Vector2.Distance(Position, player.Position) <= AggroRange;
         }
 
@@ -63,7 +63,8 @@ public class Seeker : Creature
             var toPlayer = player.Position - Position;
             var dist = toPlayer.Length();
 
-            if (dist <= AttackRange)
+            if (player.Raised) _hasTarget = false;             // up out of reach: lose interest
+            else if (dist <= AttackRange)
             {
                 if (_attackTimer <= 0f)
                 {

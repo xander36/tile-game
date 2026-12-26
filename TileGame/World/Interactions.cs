@@ -154,7 +154,7 @@ public static class Interactions
             var info = GameData.Info(h.Type);
             bool ok = info.Needs != "water" || NextToWater(map, tx, ty);
             if (ok)
-                opts.Add(new Option(info.Needs == "water" ? "PLACE" : "DROP", false, () =>
+                opts.Add(new Option(info.Needs == "water" ? "PLACE" : h.Type == WorldObjectType.Stairs ? "LAY STAIRS" : "DROP", false, () =>
                 {
                     objects.TryPlace(tx, ty, new WorldObject(h.Type, info.Stack > 1 ? h.Count : 0) { Dir = a.Facing });
                     a.Held = null;

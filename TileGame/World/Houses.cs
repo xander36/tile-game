@@ -35,7 +35,8 @@ namespace TileGame.World;
 //          longer shows after a change drops off.
 // A group of roofed columns with a door among them is a house: a home with room for a villager for
 // every StoreyTilesPerRoom storeys in it (a 5x3 house two storeys high has room for 3). Bare walls
-// beside it (a garden wall, a tower through the roof) stand on their own and don't spoil it.
+// beside it (a garden wall, a tower through the roof) stand on their own and don't spoil it. The
+// player walks into a house through its door, and on top of bare walls (World/Heights.cs).
 public static class Houses
 {
     public const byte None = 0, Door = 1, WinL = 2, WinR = 3, WinS = 4;
@@ -82,6 +83,10 @@ public static class Houses
     public static House At(WorldObjectMap m, int x, int y) => Of(m).All.FirstOrDefault(h => h.Tiles.Contains((x, y)));
     public static WorldObject PieceAt(WorldObjectMap m, int x, int y) => Of(m).Pieces.TryGetValue((x, y), out var p) ? p : null;
     public static int Height(WorldObjectMap m, int x, int y) => H(Of(m).Pieces, x, y);
+    // A column you can stand on top of (World/Heights.cs): a bare one, not under a roof.
+    public static bool IsBare(WorldObjectMap m, int x, int y) => Bare(Of(m).Pieces, x, y);
+    // A house's way in: a door that fits, on the ground storey's face (you step in from the front).
+    public static bool IsDoor(WorldObjectMap m, int x, int y) => FitAt(Of(m).Pieces, x, y, 0) == Door && DoorFits(Of(m).Pieces, x, y);
     // How tall a column stands for its shadow (World/Heights.cs): its storeys, and a roof adds one.
     public static int CastHeight(WorldObjectMap m, int x, int y) =>
         Of(m).Pieces.TryGetValue((x, y), out var o) ? o.Storeys.Count + (o.Roof != null ? 1 : 0) : 0;

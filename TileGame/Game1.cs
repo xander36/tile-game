@@ -56,6 +56,7 @@ public class Game1 : Game
     private Texture2D _playerLiftingSheet;
     private Texture2D _rockSheet;                    // natural rock as columns of storeys (tools/quarter_art.py rock_columns)
     private Texture2D _doorFit, _windowFit;          // fitted onto a house wall (Houses.Door, WinL/WinR)
+    private Texture2D _stairsFlight;                 // laid stairs, a storey a flight (World/Heights.cs)
     private readonly Dictionary<WorldObjectType, Texture2D> _capSheets = new();   // a bare wall's top (<wall>_top)
     private Texture2D _fontSheet;
     private Texture2D _heartFullSheet;
@@ -182,6 +183,7 @@ public class Game1 : Game
                 _capSheets[type] = Content.Load<Texture2D>("objects/blend/" + GameData.NameOf(type) + "_top");
         _doorFit = Content.Load<Texture2D>("objects/blend/door_fit");
         _windowFit = Content.Load<Texture2D>("objects/blend/window_fit");
+        _stairsFlight = Content.Load<Texture2D>("objects/blend/stairs_flight");
         _styleVariants = new()
         {
             [WorldObjectType.Tree] = new[] { 0, 1, 2, 3 }.Select(i => Content.Load<Texture2D>($"objects/blend/tree_{i}")).ToArray(),
@@ -307,12 +309,13 @@ public class Game1 : Game
             Environment.Exit(Dev.TechTreeSim.Run(sim.Map, sim.Objects) == 0 ? 0 : 1);
         }
 
-        if (Environment.GetEnvironmentVariable("NP_DEMO") is "village" or "houses" or "build")
+        if (Environment.GetEnvironmentVariable("NP_DEMO") is "village" or "houses" or "build" or "heights")
         {
             _currentScene = Scene.Overworld;
             Dev.DemoVillage.Setup(_scenes[Scene.Overworld], _player,
                 at => new Villager(at, _playerSheet, _playerLiftingSheet) { Look = _villagerLook });
-            if (Environment.GetEnvironmentVariable("NP_DEMO") == "houses") Dev.DemoVillage.Street(_scenes[Scene.Overworld], _player);
+            if (Environment.GetEnvironmentVariable("NP_DEMO") is "houses" or "heights") Dev.DemoVillage.Street(_scenes[Scene.Overworld], _player);
+            if (Environment.GetEnvironmentVariable("NP_DEMO") == "heights") Dev.DemoVillage.Heights(_scenes[Scene.Overworld], _player);
             if (Environment.GetEnvironmentVariable("NP_DEMO") == "build") Dev.DemoVillage.BuildSite(_scenes[Scene.Overworld], _player);
             _camera.Follow(_player.Position, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
         }
@@ -332,6 +335,7 @@ public class Game1 : Game
         {
             var at = new Vector2(wx * TileMap.TileSize, wy * TileMap.TileSize);
             _player.WarpTo(at);
+            _player.Settle(_scenes[_currentScene].Map, _scenes[_currentScene].Objects);
             _camera.Follow(at, new Vector2(WindowW / Scale, WindowH / Scale), 1f, MapPixelSize(_scenes[_currentScene]));
         }
     }
@@ -644,7 +648,7 @@ public class Game1 : Game
             Goal = _demoMode ? null : _goals.Current, GoalIndex = _goals.Index, GoalCount = Goals.All.Length,
             Toast = _toast, ToastAlpha = Math.Clamp(_toastTime / 0.4f, 0, 1),
             Caption = _script?.Caption,
-            Hint = _player.Current == null ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
+            Hint = _player.Current == null && !_player.Raised && !_player.Indoors(scene.Objects) ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
             Dead = _player.IsDead, DeathAlpha = Math.Min(1f, _deathTimer / 0.3f),
             DevLine = _devInfo ? (_worldSeed is { } sd ? $"WORLD {sd}  F5 NEW  " : "") + $"1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
         };
@@ -902,6 +906,74 @@ public class Game1 : Game
         });
     }
 
+    // A flight of stairs, from the foot of its own tile up the face north of it to the top, `top`
+    // storeys up: the sheet's two tiles climb one storey, and each more storey repeats its top tile.
+    private void AddStairs(List<(float SortY, Action Draw)> drawables, Vector2 pos, int top,
+        List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies)
+    {
+        const int T = TileMap.TileSize;
+        float sort = pos.Y + T;
+        var whole = new Rectangle((int)pos.X, (int)pos.Y - top * T, T, (top + 1) * T);
+        bool veil = bodies.Any(b => sort > b.Sort && Rectangle.Intersect(whole, b.Rect) is var o && o.Width * o.Height > 40);
+        var tint = veil ? Color.White * 0.55f : Color.White;
+        drawables.Add((sort, () =>
+        {
+            _spriteBatch.Draw(_stairsFlight, new Rectangle((int)pos.X, (int)pos.Y - T, T, 2 * T), new Rectangle(0, 0, T, 2 * T), tint);
+            for (int j = 1; j < top; j++)
+                _spriteBatch.Draw(_stairsFlight, new Rectangle((int)pos.X, (int)pos.Y - (j + 1) * T, T, T), new Rectangle(0, 0, T, T), tint);
+        }));
+    }
+
+    // Inside a house (World/Heights.cs): its roof and the walls nearest you come away. The floor is
+    // boards; each wall is cut down to its top at floor level (the rim pieces of <wall>_top.png), open
+    // where the door is; the back wall stands its full height, its inside in shade, over a little
+    // shadow on the floor.
+    private void AddInterior(List<(float SortY, Action Draw)> drawables, WorldObjectMap objects, Houses.House house)
+    {
+        const int T = TileMap.TileSize;
+        bool In(int x, int y) => house.Tiles.Contains((x, y));
+        var floor = new List<Action>();
+        foreach (var (x, y) in house.Tiles)
+        {
+            var col = Houses.PieceAt(objects, x, y);
+            if (col == null || _capSheets.GetValueOrDefault(col.Storeys[0].Wall) is not { } cap) continue;
+            bool door = Houses.IsDoor(objects, x, y);
+            bool Open(int dx, int dy) => In(x + dx, y + dy) || (door && dx == 0 && dy == 1);
+            int mask = (Open(0, -1) ? Houses.N : 0) | (Open(1, 0) ? Houses.E : 0) | (Open(0, 1) ? Houses.S : 0) | (Open(-1, 0) ? Houses.W : 0);
+            var cell = new Rectangle(x * T, y * T, T, T);
+            var notches = new List<int>();
+            int c = 0;
+            foreach (var (dx, dy) in new[] { (1, -1), (1, 1), (-1, 1), (-1, -1) })
+            {
+                if (Open(dx, 0) && Open(0, dy) && !In(x + dx, y + dy) && !(door && dy == 1)) notches.Add(c);
+                c++;
+            }
+            floor.Add(() =>
+            {
+                _spriteBatch.Draw(cap, cell, new Rectangle(6 * T, 4 * T, T, T), Color.White);
+                if (!Open(0, -1)) _spriteBatch.Draw(_hud.Pixel, new Rectangle(cell.X, cell.Y + ShellRim, T, 3), Color.Black * 0.22f);
+                if (!Open(-1, 0)) _spriteBatch.Draw(_hud.Pixel, new Rectangle(cell.X + ShellRim, cell.Y, 2, T), Color.Black * 0.16f);
+                foreach (var n in notches) _spriteBatch.Draw(cap, cell, new Rectangle((2 + n) * T, 4 * T, T, T), Color.White);
+                _spriteBatch.Draw(cap, cell, new Rectangle(4 * T + mask % 4 * T, mask / 4 * T, T, T), Color.White);
+            });
+            if (In(x, y - 1)) continue;
+            // the back wall: each storey's inside hanging from the rim at its top, down to the floor
+            int h = col.Storeys.Count;
+            var topCap = _capSheets.GetValueOrDefault(col.Storeys[h - 1].Wall) ?? cap;
+            var faces = col.Storeys.Select(st => _capSheets.GetValueOrDefault(st.Wall) ?? cap).ToList();
+            bool wallL = In(x - 1, y) && !In(x - 1, y - 1), wallR = In(x + 1, y) && !In(x + 1, y - 1);
+            int rim = Houses.S | (wallL ? Houses.W : 0) | (wallR ? Houses.E : 0);
+            drawables.Add((y * T + 1, () =>
+            {
+                for (int k = 0; k < h; k++)
+                    _spriteBatch.Draw(faces[k], new Rectangle(x * T, (y - k - 1) * T + ShellRim, T, T), new Rectangle(T, 4 * T, T, T), Color.White);
+                _spriteBatch.Draw(_hud.Pixel, new Rectangle(x * T, y * T + ShellRim - 1, T, 1), Color.Black * 0.5f);
+                _spriteBatch.Draw(topCap, new Rectangle(x * T, (y - h) * T, T, ShellRim), new Rectangle(4 * T + rim % 4 * T, rim / 4 * T, T, ShellRim), Color.White);
+            }));
+        }
+        drawables.Add((float.MinValue, () => { foreach (var f in floor) f(); }));
+    }
+
     // Natural rock, drawn as columns of storeys the way walls are (World/Heights.cs): each storey of
     // face that shows (the bottom one with its foot), edged where the face beside it doesn't run on,
     // then the top, h rows up, rimmed where it stands above its neighbours. Tiles below the view
@@ -995,9 +1067,14 @@ public class Game1 : Game
         var drawables = new List<(float SortY, Action Draw)>();
         // The player's head and body, for seeing through anything tall standing in front of them.
         // Bodies (player and villagers): head and torso, with the row they stand on.
+        // Someone up on top of a thing, or inside a house, draws over the tile they stand on.
+        var inside = Heights.Inside(scene.Objects, _player.Tile, _player.Lift);
+        float playerSort = _player.Position.Y + TileMap.TileSize + (_player.Raised || inside != null ? 0.5f : 0f);
         var bodies = scene.Villagers.Cast<Entity>().Append(_player)
-            .Select(b => (Rect: new Rectangle((int)b.Position.X + 3, (int)b.Position.Y - 6, 10, 20), Sort: b.Position.Y + TileMap.TileSize, IsPlayer: b == _player))
+            .Select(b => (Rect: new Rectangle((int)b.DrawAt.X + 3, (int)b.DrawAt.Y - 6, 10, 20),
+                Sort: b == _player ? playerSort : b.Position.Y + TileMap.TileSize, IsPlayer: b == _player))
             .ToList();
+        if (inside != null) AddInterior(drawables, scene.Objects, inside);
 
         AddRock(drawables, scene.Map, bodies);
         foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, ViewW, ViewH))
@@ -1017,7 +1094,15 @@ public class Game1 : Game
             // base, so the overhang correctly draws in front of whatever's north of it.
             if (obj.Storeys != null)
             {
-                AddColumn(drawables, scene.Objects, pos, bodies);
+                // inside a house, its own walls and roof are cut away (AddInterior)
+                if (inside == null || !inside.Tiles.Contains(((int)(pos.X / TileMap.TileSize), (int)(pos.Y / TileMap.TileSize))))
+                    AddColumn(drawables, scene.Objects, pos, bodies);
+                continue;
+            }
+            if (obj.Type == WorldObjectType.Stairs
+                && Heights.StairsTop(scene.Map, scene.Objects, (int)(pos.X / TileMap.TileSize), (int)(pos.Y / TileMap.TileSize)) is var top and > 0)
+            {
+                AddStairs(drawables, pos, top, bodies);
                 continue;
             }
             var off = obj.DrawOffset;
@@ -1064,7 +1149,7 @@ public class Game1 : Game
             drawables.Add((enemy.Position.Y + TileMap.TileSize, () => enemy.Draw(_spriteBatch)));
         }
 
-        drawables.Add((_player.Position.Y + TileMap.TileSize, () => _player.Draw(_spriteBatch, _objectSprites)));
+        drawables.Add((playerSort, () => _player.Draw(_spriteBatch, _objectSprites)));
         foreach (var v in scene.Villagers)
             drawables.Add((v.Position.Y + TileMap.TileSize, () => v.Draw(_spriteBatch, _objectSprites)));
 

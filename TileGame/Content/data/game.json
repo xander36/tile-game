@@ -96,6 +96,7 @@
     "bricks":         {"footprint": "full", "blocking": true, "overhead": true, "stack": 8, "label": "BRICKS", "raises": "brick_wall"},
     "door":           {"footprint": "full", "blocking": true, "overhead": true, "fits": "door"},
     "window":         {"footprint": "full", "blocking": true, "overhead": true, "fits": "window"},
+    "stairs":         {"footprint": "full", "blocking": true, "overhead": true},
     "wattle_wall":    {"footprint": "full", "blocking": true, "pickup": "never", "part": "wall", "from": "wattle"},
     "brick_wall":     {"footprint": "full", "blocking": true, "pickup": "never", "part": "wall", "from": "bricks"},
     "thatch_roof":    {"footprint": "full", "blocking": true, "pickup": "never", "part": "roof", "from": "thatch"},
@@ -208,7 +209,8 @@
       {"name": "PLANK WALLING", "out": "plank_walling", "count": 4, "in": {"board_stack": 2}},
       {"name": "SHINGLES",      "out": "shingles",      "count": 4, "in": {"board_stack": 2}},
       {"name": "STONE BLOCKS",  "out": "stone_blocks",  "count": 4, "in": {"stone": 2, "clay": 1}},
-      {"name": "SLATES",        "out": "slates",        "count": 4, "in": {"stone": 2}}
+      {"name": "SLATES",        "out": "slates",        "count": 4, "in": {"stone": 2}},
+      {"name": "STAIRS",        "out": "stairs",        "in": {"stone_blocks": 2}}
     ],
     "blast_furnace": [
       {"name": "IRON INGOT", "out": "iron_ingot", "in": {"iron_ore": 2, "coal": 1}, "powered": 5, "queue": 3}
