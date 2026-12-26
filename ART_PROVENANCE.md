@@ -48,7 +48,7 @@ ARCRPG's image folder.
 | `TileGame/Content/objects/blend/board_stack.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/table.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/boulder.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
-| `TileGame/Content/objects/blend/flint.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/flint.png` | Claude, drawn by code in `tools/object_art.py` (blend style); no source image | 2026-12-22, redrawn 2026-12-25 |
 | `TileGame/Content/objects/blend/stick.png` | Claude, drawn by code in `tools/object_art.py`: the original `objects/stick.png` recoloured, then the dropped icon and carry poses redrawn by the one tool drawer in `tools/character_art.py`, so dropped and carried match | 2026-12-22 |
 | `TileGame/Content/objects/blend/crude_axe.png` | Claude, drawn by code in `tools/object_art.py`: the original `objects/crude_axe.png` recoloured, then the dropped icon and carry poses redrawn as a knapped stone hatchet by the one tool drawer in `tools/character_art.py`, so dropped and carried match | 2026-12-22 |
 | `TileGame/Content/terrain/blend/dungeon_tiles.png` | Claude, drawn by code in `tools/object_art.py` (blend style, same layout as `dungeon_tiles.png`); no source image | 2026-12-22 |
@@ -64,7 +64,7 @@ ARCRPG's image folder.
 | `TileGame/Icon.ico` | MonoGame project template icon | e92f805, 2026-06-05 |
 | `TileGame/Content/characters/blend/villager_body.png` | Alexander's ARCRPG `human_sprites.png`, re-dyed (moss shirt, brown trousers, dark hair) by `tools/arc_texture.py` | 2026-12-22 |
 | `TileGame/Content/characters/blend/villager_lifting.png` | Alexander's ARCRPG `human_sprites_lifting.png`, re-dyed by `tools/arc_texture.py` | 2026-12-22 |
-| `TileGame/Content/objects/blend/stone.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
+| `TileGame/Content/objects/blend/stone.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22, redrawn 2026-12-25 |
 | `TileGame/Content/objects/blend/clay.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/copper_ore.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/tin_ore.png` | Claude, drawn by code in `tools/tech_art.py`; no source image | 2026-12-22 |

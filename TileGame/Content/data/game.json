@@ -109,8 +109,8 @@
   "rules": [
     {"held": "stick", "target": "flint", "verb": "COMBINE", "name": "CRUDE AXE", "order_free": true, "held_after": "crude_axe", "target_after": null},
     {"held": "stick", "target": "flint", "verb": "COMBINE", "name": "SICKLE", "order_free": true, "held_after": "sickle", "target_after": null},
-    {"held": "stick", "target": "stone", "verb": "COMBINE", "name": "STONE AXE", "order_free": true, "held_after": "stone_axe", "target_after": null},
     {"held": "stick", "target": "stone", "verb": "COMBINE", "name": "STONE HAMMER", "order_free": true, "held_after": "stone_hammer", "target_after": null},
+    {"held": "stick", "target": "stone", "verb": "COMBINE", "name": "STONE AXE", "order_free": true, "held_after": "stone_axe", "target_after": null},
     {"held": "#axe", "target": "tree", "verb": "CHOP", "hits": 3, "target_after": "stump", "spawn": "log", "spawn2": "stick"},
     {"held": "#axe", "target": "stump", "verb": "GRUB OUT", "hits": 3, "target_after": null, "spawn": "stick"},
     {"held": "#axe", "target": "thicket", "verb": "CLEAR", "hits": 2, "target_after": null},

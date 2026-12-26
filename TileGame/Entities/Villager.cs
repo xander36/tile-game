@@ -279,7 +279,7 @@ public class Villager : Player
                 return;
 
             case Role.Hauler when Held == null:
-                if (Seek(map, objects, o => o.Type == HaulType && o.Contents.Count == 0 && !OnMachine(objects, o), "PICK UP", "FETCHING")) return;
+                if (Seek(map, objects, o => o.Type == HaulType && o.Contents.Count == 0 && !OnMachine(objects, o), "PICK UP " + GameData.Display(HaulType.Value), "FETCHING")) return;
                 Status = "NOTHING TO HAUL";
                 return;
 

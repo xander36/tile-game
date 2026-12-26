@@ -148,6 +148,8 @@ public class Player : Creature, IActor
     public override bool IsBody => true;
 
     public Option Current => Options.Count == 0 ? null : Options[Choice % Options.Count];
+    // Two things lying side by side: E picks up the right one, Q the left one (no cycling).
+    public Option QOption => Options.Count == 2 && Options[1].QTakes && !Options[1].Off ? Options[1] : null;
 
     // Extra options that come from creatures rather than the world (talking to a villager).
     // Game1 supplies them; they are offered after the world's own.
@@ -197,7 +199,12 @@ public class Player : Creature, IActor
             }
 
             RefreshOptions(map, objects);
-            if (input.JustPressed(Keys.Q) && Options.Count > 1)
+            if (QOption != null) Choice = 0;
+            if (input.JustPressed(Keys.Q) && QOption is { } left)
+            {
+                left.Do(); HoldProgress = 0f; RefreshOptions(map, objects);
+            }
+            else if (input.JustPressed(Keys.Q) && Options.Count > 1)
             {
                 Choice = (Choice + 1) % Options.Count;
                 Sfx.Play("ui");

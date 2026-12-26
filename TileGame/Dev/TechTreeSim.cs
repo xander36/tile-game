@@ -126,7 +126,7 @@ public static class TechTreeSim
         Console.WriteLine("-- Tier 0: scavenger");
         ClearAround(5, Y);
         _o.TryPlace(5, Y, new WorldObject(WorldObjectType.Stick)); Face(5, Y);
-        Check(Do("PICK UP") && _a.Held?.Type == WorldObjectType.Stick, "pick up a stick");
+        Check(Do("PICK UP STICK") && _a.Held?.Type == WorldObjectType.Stick, "pick up a stick");
         _o.TryPlace(5, Y, new WorldObject(WorldObjectType.Flint));
         var l = Labels();
         Check(l.Contains("COMBINE CRUDE AXE") && l.Contains("COMBINE SICKLE"), "stick + flint offers CRUDE AXE and SICKLE");
@@ -139,7 +139,7 @@ public static class TechTreeSim
         ClearAround(5, Y);
         _o.TryPlace(5, Y, new WorldObject(WorldObjectType.Log));
         Check(Do("CHOP") && At(5, Y, WorldObjectType.BoardStack)?.Count == 4, "crude axe chops a log into 4 boards");
-        _a.Held = null; Check(Do("PICK UP") && _a.Held == new Stack(WorldObjectType.BoardStack, 4), "pick up the whole stack (x4)");
+        _a.Held = null; Check(Do("PICK UP BOARDS") && _a.Held == new Stack(WorldObjectType.BoardStack, 4), "pick up the whole stack (x4)");
         Check(Do("BUILD TABLE") && At(5, Y, WorldObjectType.Table) != null && _a.Held == null, "4 boards build a table");
         int tableX = 5;
 
@@ -148,7 +148,27 @@ public static class TechTreeSim
         Give(WorldObjectType.Stick); _o.TryPlace(9, Y, new WorldObject(WorldObjectType.Stone)); Face(9, Y);
         l = Labels();
         Check(l.Contains("COMBINE STONE AXE") && l.Contains("COMBINE STONE HAMMER"), "stick + stone offers STONE AXE and STONE HAMMER");
+        // You already have an axe by now: plain E makes the hammer (a stone axe used up a stone you then lacked).
+        Check(l.Count > 0 && l[0] == "COMBINE STONE HAMMER", "stick + stone: E makes the hammer, the stone axe is a Q away");
         Check(Do("COMBINE STONE HAMMER") && _a.Held?.Type == WorldObjectType.StoneHammer, "make a stone hammer");
+        // Hands full on a full tile: SWAP trades what you hold for what lies there.
+        _o.TryPlace(9, Y, new WorldObject(WorldObjectType.Log));
+        Check(Do("SWAP FOR LOG") && _a.Held?.Type == WorldObjectType.Log && At(9, Y, WorldObjectType.StoneHammer) != null, "hands full: SWAP the hammer for a log lying there");
+        Check(Do("SWAP FOR STONE HAMMER") && _a.Held?.Type == WorldObjectType.StoneHammer && At(9, Y, WorldObjectType.Log) != null, "and swap back");
+        ClearAround(9, Y);
+        Give(WorldObjectType.CrudeAxe); _o.TryPlace(9, Y, new WorldObject(WorldObjectType.Stick));
+        l = Labels();
+        Check(l.Count > 1 && l[0] == "DROP" && l.Contains("SWAP FOR STICK"), "axe in hand, a stick lying there: E drops beside it, Q swaps");
+        // Two things side by side: each is its own named PICK UP; E takes the right, Q the left.
+        ClearAround(9, Y); _a.Held = null;
+        _o.TryPlace(9, Y, new WorldObject(WorldObjectType.Stick));           // a stick: the left column
+        _o.TryPlace(9, Y, new WorldObject(WorldObjectType.CrudeAxe));        // an axe: the right
+        var two = Interactions.For(_a, _map, _o);
+        Check(two.Count == 2 && two[0].Label == "PICK UP CRUDE AXE" && two[1].Label == "PICK UP STICK" && two[1].QTakes,
+            "two lying side by side: E picks up the right one (axe), Q the left (stick)");
+        two[1].Do();
+        Check(_a.Held?.Type == WorldObjectType.Stick && At(9, Y, WorldObjectType.CrudeAxe) != null, "Q's pickup takes the left one and leaves the right");
+        Give(WorldObjectType.StoneHammer); ClearAround(9, Y);
         _o.TryPlace(9, Y, new WorldObject(WorldObjectType.Boulder));
         Check(Do("BREAK") && CountAround(9, Y, WorldObjectType.Stone) == 2 && CountAround(9, Y, WorldObjectType.Flint) == 1, "hammer breaks a boulder: 2 stone + flint");
         ClearAround(9, Y);

@@ -5,7 +5,7 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (224 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds, heights, walking up and in; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (230 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds, heights, walking up and in; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
 Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
@@ -70,7 +70,9 @@ worked on from inside yet.
 
 ## Controls
 
-E acts. Q picks the next choice when several things are possible. HOLD options need E held
+E acts. Q picks the next choice when several things are possible; with two things lying side by
+side on a tile, E picks up the right one and Q the left one. Hands full, facing something on a
+full tile: SWAP trades what you hold for it. HOLD options need E held
 until the bar fills (twist rope, eat, lift a station or boards, hitch a cart, build from a kit,
 PACK UP a building). Heavy work takes
 swings: a tree 3, a log 2, a boulder or vein 2 (pips on the prompt fill per swing). F1 shows the

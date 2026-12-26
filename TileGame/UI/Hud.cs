@@ -36,7 +36,8 @@ public sealed class HudFrame
 //   top centre   toast banner; scripted captions just below it (goals hide while a caption shows)
 //   bottom left  the hand slot (the game's only slot)
 //   bottom right the panel for whatever station or holder you face
-//   over head    the prompt: [E] action, [Q] next choice (moves below the feet if it would hit a panel)
+//   over head    the prompt: [E] action, [Q] next choice (moves below the feet if it would hit a panel);
+//                with two things side by side, [E] picks up the right one and [Q] the left
 // Rects records every box drawn this frame, so the graphics check can prove none overlap.
 public class Hud
 {
@@ -239,8 +240,9 @@ public class Hud
         }
         string verb = opt.Off ? $"{opt.Label}: {opt.Tag}" : opt.Label;
         int pipsW = opt.Need > 1 ? opt.Need * 6 + 4 : 0;
-        string next = p.Options.Count > 1 ? "NEXT: " + p.Options[(p.Choice + 1) % p.Options.Count].Label : null;
-        string count = $"  {p.Choice + 1}/{p.Options.Count}";
+        var qDoes = p.QOption;                 // two side by side: Q picks up the left one outright
+        string next = qDoes != null ? qDoes.Label : p.Options.Count > 1 ? "NEXT: " + p.Options[(p.Choice + 1) % p.Options.Count].Label : null;
+        string count = qDoes != null ? "" : $"  {p.Choice + 1}/{p.Options.Count}";
         int line1 = 24 + _font.MeasureWidth(verb, S) + pipsW + (opt.Hold ? _font.MeasureWidth(" HOLD", S) + 6 : 0);
         int line2 = next == null ? 0 : 24 + _font.MeasureWidth(next + count, S);
         int w = Math.Max(line1, line2) + 8;
@@ -272,7 +274,7 @@ public class Hud
         {
             y += LineH + 2;
             Key(sb, "Q", r.X + 5, y - 1);
-            _font.DrawString(sb, next, new Vector2(r.X + 24, y + 1), Dim, S);
+            _font.DrawString(sb, next, new Vector2(r.X + 24, y + 1), qDoes != null ? TextCol : Dim, S);
             _font.DrawString(sb, count, new Vector2(r.X + 24 + _font.MeasureWidth(next, S), y + 1), new Color(110, 108, 92), S);
         }
     }

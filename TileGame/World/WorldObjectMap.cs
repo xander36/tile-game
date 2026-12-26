@@ -172,9 +172,13 @@ public class WorldObjectMap
             ? list.Aggregate(SubCell.None, (mask, o) => mask | o.Cells)
             : SubCell.None;
 
-    private SubCell? FindFreeRegion(int x, int y, WorldObjectType type)
+    // Whether `type` would fit here once `gone` (lying here now) is taken away: a swap in hand.
+    public bool HasRoomInstead(int x, int y, WorldObject gone, WorldObjectType type) =>
+        !GameData.Info(type).IsBig && !_cover.ContainsKey((x, y)) && FindFreeRegion(x, y, type, OccupiedMask(x, y) & ~gone.Cells) != null;
+
+    private SubCell? FindFreeRegion(int x, int y, WorldObjectType type, SubCell? occ = null)
     {
-        var occupied = OccupiedMask(x, y);
+        var occupied = occ ?? OccupiedMask(x, y);
         switch (FootprintFor(type))
         {
             case FootprintShape.FullTile:

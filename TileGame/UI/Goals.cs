@@ -24,12 +24,12 @@ public sealed class Goals
     public static readonly Goal[] All =
     {
         new(T0, "PICK UP A STICK", "WALK UP TO ONE, PRESS E", g => g.Seen(WorldObjectType.Stick) && g.Did("PICK UP:stick")),
-        new(T0, "MAKE A CRUDE AXE", "HOLD THE STICK, FACE A FLINT, E", g => g.Seen(WorldObjectType.CrudeAxe)),
+        new(T0, "MAKE A CRUDE AXE", "STICK IN HAND, E ON A BLACK FLINT", g => g.Seen(WorldObjectType.CrudeAxe)),
         new(T0, "CHOP DOWN A TREE", "FACE A TREE WITH THE AXE: E E E", g => g.Did("CHOP:tree")),
         new(T0, "SPLIT THE LOG", "CHOP THE FALLEN LOG INTO BOARDS", g => g.Did("CHOP:log")),
         new(T0, "BUILD A TABLE", "LIFT THE BOARDS, E ON OPEN GROUND", g => g.Seen(WorldObjectType.Table)),
 
-        new(T1, "MAKE A STONE HAMMER", "STICK + STONE. Q PICKS HAMMER", g => g.Seen(WorldObjectType.StoneHammer)),
+        new(T1, "MAKE A STONE HAMMER", "DROP THE AXE. STICK + ROUND GREY STONE", g => g.Seen(WorldObjectType.StoneHammer)),
         new(T1, "BREAK A BOULDER", "HAMMER IT FOR STONE AND FLINT", g => g.Did("BREAK:boulder")),
         new(T1, "GATHER FIBER", "CUT TALL GRASS: SICKLE OR AXE", g => g.Seen(WorldObjectType.Fiber)),
         new(T1, "TWIST SOME ROPE", "HOLD FIBER, THEN HOLD E", g => g.Seen(WorldObjectType.Rope)),

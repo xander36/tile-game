@@ -252,6 +252,7 @@ public class Game1 : Game
         {
             _script.CurrentLabel = () => _player.Current?.Label;
             _script.CurrentHold = () => _player.Current?.Hold == true;
+            _script.QLabel = () => _player.QOption?.Label;
             _script.Facing = () => _player.Facing switch { Direction.North => 'N', Direction.South => 'S', Direction.East => 'E', _ => 'W' };
             _script.Describe = () =>
             {
@@ -648,7 +649,7 @@ public class Game1 : Game
             Goal = _demoMode ? null : _goals.Current, GoalIndex = _goals.Index, GoalCount = Goals.All.Length,
             Toast = _toast, ToastAlpha = Math.Clamp(_toastTime / 0.4f, 0, 1),
             Caption = _script?.Caption,
-            Hint = _player.Current == null && !_player.Raised && !_player.Indoors(scene.Objects) ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
+            Hint = _player.Current == null && !_player.IsMoving && !_player.Raised && !_player.Indoors(scene.Objects) ? Interactions.Hint(_player, scene.Map, scene.Objects) : null,
             Dead = _player.IsDead, DeathAlpha = Math.Min(1f, _deathTimer / 0.3f),
             DevLine = _devInfo ? (_worldSeed is { } sd ? $"WORLD {sd}  F5 NEW  " : "") + $"1-{QuarterTerrain.Materials.Length} PAINT {QuarterTerrain.Materials[_paintMaterial - 1].Name}  F1 HIDE" : null,
         };

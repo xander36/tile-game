@@ -18,6 +18,7 @@ namespace TileGame.Core;
 //   goto 14 5       walk the shortest open path to tile (14,5)
 //   goto 14 5 N     ...then face north
 //   act CHOP        cycle Q until the prompt starts with CHOP, then press E (one press;
+//                   for the left one of two things side by side, Q itself picks it up;
 //                   "act CHOP 3" presses it 3 times, waiting 0.45 s between swings)
 //   caption TEXT    show a caption at the top of the screen; "caption" alone clears it
 //   end             stop the game
@@ -45,6 +46,7 @@ public class InputScript
     private int _acted;
     private float _held;
     public Func<bool> CurrentHold;     // whether the option E would do needs E held
+    public Func<string> QLabel;        // what Q would do outright (two things side by side), or null
 
     public string Caption { get; private set; }
     private bool _ended, _dry;
@@ -226,6 +228,11 @@ public class InputScript
                         _acted++; _elapsed = 0;
                         if (_acted >= times) { _acted = 0; Advance(); }
                         return new KeyboardState(Keys.E);
+                    }
+                    if (QLabel?.Invoke() is { } q && q.StartsWith(want))
+                    {
+                        _acted = 0; _elapsed = 0; Advance();                // the left one of two: Q takes it
+                        return new KeyboardState(Keys.Q);
                     }
                     // Nothing on offer at all (what it was for got taken): give up quickly.
                     if (_frame > 180 || (label.Length == 0 && _frame > 24))

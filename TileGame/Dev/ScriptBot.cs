@@ -77,7 +77,7 @@ public abstract class ScriptBot
         if (Held == t) yield break;
         foreach (var l in Drop()) yield return l;
         if (Nearest(t) is not { } at) { Warn($"no {t} to take"); yield break; }
-        foreach (var l in Use(at, "PICK UP")) yield return l;
+        foreach (var l in Use(at, "PICK UP " + GameData.Display(t))) yield return l;
         // Someone else (a hauler) may have got there first; that's not a fault.
         if (Held != t && Has(at, t)) Warn($"took {Held} not {t}");
     }

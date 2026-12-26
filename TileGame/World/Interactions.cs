@@ -25,6 +25,7 @@ public sealed record Option(string Label, bool Hold, Action Do, string Tag = nul
 {
     public bool Off => Do == null;
     public bool Swings { get; init; }           // work done with a swung tool (see SwingVerbs)
+    public bool QTakes { get; init; }           // Q does this one at once instead of cycling (Player)
 }
 
 public static class Interactions
@@ -34,6 +35,11 @@ public static class Interactions
     // Why a structure can't be packed up right now beyond being loaded (set by the game: a hut
     // someone lives in), or null.
     public static Func<WorldObject, (int X, int Y), string> Busy = (_, _) => null;
+
+    // How far right within its tile a thing lies: right-hand quadrants count up, left-hand down.
+    private static int Side(SubCell c) =>
+        ((c & SubCell.TopRight) != 0 ? 1 : 0) + ((c & SubCell.BottomRight) != 0 ? 1 : 0)
+        - ((c & SubCell.TopLeft) != 0 ? 1 : 0) - ((c & SubCell.BottomLeft) != 0 ? 1 : 0);
 
     private static bool CanPut(TileMap map, WorldObjectMap objects, int x, int y, WorldObjectType t) =>
         !map.IsSolid(x, y) && objects.HasRoomFor(x, y, t) && !Occupied(x, y);
@@ -142,11 +148,18 @@ public static class Interactions
                 if (take >= have) objects.Remove(tx, ty, same); else same.Count = have - take;
             }, "STACK:" + GameData.NameOf(hs.Type)));
         }
-        if (held == null && items.Count > 0 && WorldObjectMap.CanPickUpBareHanded(items[0].Type) && items[0].Contents.Count == 0)
+        // Each loose thing is its own PICK UP, named, the right-hand one first: E takes the right,
+        // and with just two lying there Q takes the left (Player.QTakes) rather than cycling.
+        if (held == null)
         {
-            var top = items[0];
-            opts.Add(new Option("PICK UP", false, () => { objects.Remove(tx, ty, top); a.Held = new Stack(top.Type, Math.Max(1, top.Count)); },
-                "PICK UP:" + GameData.NameOf(top.Type)));
+            var free = items.Where(o => WorldObjectMap.CanPickUpBareHanded(o.Type) && o.Contents.Count == 0)
+                .OrderByDescending(o => Side(o.Cells)).ToList();
+            for (int i = 0; i < free.Count; i++)
+            {
+                var top = free[i];
+                opts.Add(new Option($"PICK UP {GameData.Display(top.Type)}", false, () => { objects.Remove(tx, ty, top); a.Held = new Stack(top.Type, Math.Max(1, top.Count)); },
+                    "PICK UP:" + GameData.NameOf(top.Type)) { QTakes = free.Count == 2 && i == 1 });
+            }
         }
         // (Rail, pipe and the like can be set down as a stack too, not only laid.)
         if (held is { } h && CanPut(map, objects, tx, ty, h.Type))
@@ -159,6 +172,20 @@ public static class Interactions
                     objects.TryPlace(tx, ty, new WorldObject(h.Type, info.Stack > 1 ? h.Count : 0) { Dir = a.Facing });
                     a.Held = null;
                 }));
+        }
+        // Hands full, facing something you could pick up: put yours down in its place and take it
+        // (after DROP, which sets yours down beside it when there's room; a second E then picks up).
+        if (held is { } sw && items.Count > 0 && items[0] is var loose && loose.Type != sw.Type
+            && WorldObjectMap.CanPickUpBareHanded(loose.Type) && loose.Contents.Count == 0
+            && !map.IsSolid(tx, ty) && !Occupied(tx, ty) && objects.HasRoomInstead(tx, ty, loose, sw.Type))
+        {
+            opts.Add(new Option($"SWAP FOR {GameData.Display(loose.Type)}", false, () =>
+            {
+                var info = GameData.Info(sw.Type);
+                objects.Remove(tx, ty, loose);
+                objects.TryPlace(tx, ty, new WorldObject(sw.Type, info.Stack > 1 ? sw.Count : 0) { Dir = a.Facing });
+                a.Held = new Stack(loose.Type, Math.Max(1, loose.Count));
+            }, "PICK UP:" + GameData.NameOf(loose.Type)));
         }
         // A kit that won't go up here still says why (after DROP, so E still puts it down).
         if (plan is { Why: { } why } no)

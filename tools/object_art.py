@@ -27,8 +27,8 @@ OUT = os.path.join(CONTENT, 'objects', 'blend')
 # WOOD comes from tree_art, shared with the trees, stumps and tool handles.
 ROCK = dict(outline=hexc('33353b'), ramp=[hexc('4c4f56'), hexc('676a70'), hexc('80838a'),
                                           hexc('9a9ca0'), hexc('b0b2b4')])   # matches the stone ground
-FLINT = dict(outline=hexc('232634'), ramp=[hexc('343a52'), hexc('4a5270'), hexc('68729a'),
-                                           hexc('9aa4c8')])
+FLINT = dict(outline=hexc('0c0d14'), ramp=[hexc('161822'), hexc('262a3a'), hexc('3c4258'),
+                                           hexc('e4ecff')])   # near-black glass, a white glint
 
 
 def outline_shape(cv, cells, pal, lit_soft=True):
@@ -164,17 +164,17 @@ def boulder(shadow=True):
 # ------------------------------------------------------------------ small items
 
 def flint():
-    """An 8x8 knapped flint shard: tip at the top right, a lit facet, a dark one, a light ridge."""
+    """An 8x8 knapped flint shard: near-black glass, tip at the top right, with a white glint
+    along the ridge. Black, sharp and shiny, so it never passes for stone (a round grey cobble)."""
     cv = Canvas(8, 8)
-    rows = {1: (5, 6), 2: (4, 6), 3: (3, 6), 4: (2, 6), 5: (1, 5), 6: (1, 4)}
+    rows = {0: (6, 6), 1: (5, 6), 2: (4, 6), 3: (3, 6), 4: (2, 6), 5: (1, 5), 6: (1, 4)}
     shape = {(x, y) for y, (a, b) in rows.items() for x in range(a, b + 1)}
     ramp = FLINT['ramp']
     for (x, y) in shape:
         d = x + y                                          # the ridge runs along x + y = 7
-        c = ramp[2] if d < 7 else ramp[3] if d == 7 else ramp[1]
+        c = ramp[2] if d < 7 else ramp[3] if d == 7 and 3 <= x <= 5 else ramp[1] if d == 7 else ramp[0]
         cv.put(x, y, c)
     outline_shape(cv, shape, FLINT)
-    cv.put(2, 5, ramp[2])                                  # chip highlight on the near face
     return cv
 
 

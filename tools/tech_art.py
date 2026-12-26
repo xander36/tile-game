@@ -69,7 +69,15 @@ def pebble(p, seed, flecks=None):
 
 
 def stone():
-    return pebble(ROCK, 3)
+    """A round grey cobble, as big as its quarter tile allows, so it never reads as flint (which
+    is a small black shard with a white glint): round and grey = stone, sharp and black = flint."""
+    cv = Canvas(8, 8)
+    cells = ellipse_cells(4.0, 4.3, 3.9, 3.3, 8, 8)
+    blob(cv, cells, ROCK, 3)
+    r = ROCK['ramp']
+    for (x, y) in ((3, 2), (4, 2), (2, 3)):                               # a soft lit top: rounded
+        cv.put(x, y, r[-1])
+    return cv
 
 
 def clay():

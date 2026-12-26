@@ -140,7 +140,7 @@ public sealed class Playthrough : ScriptBot
             if (Held != t && Held != null) foreach (var l in Drop()) yield return l;
             if (Held != t && Loose(t) is { } loose)
             {
-                foreach (var l in Use(loose, "PICK UP")) yield return l;
+                foreach (var l in Use(loose, "PICK UP " + GameData.Display(t))) yield return l;
                 continue;
             }
             if (Held != t && Buried(t) is { } under)
