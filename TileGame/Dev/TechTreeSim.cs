@@ -374,6 +374,7 @@ public static class TechTreeSim
         Entity.Bodies = oldBodies; Interactions.Occupied = oldOcc;
 
         WorldGenChecks();
+        HeightChecks();
 
         Console.WriteLine($"== {_pass} passed, {_fail} failed");
         return _fail;
@@ -686,6 +687,8 @@ public static class TechTreeSim
         Check(Top(hx, hy + 1) is { Look: Houses.Look.Roof, Mask: Houses.E | Houses.S } && Top(hx + 2, front).Mask == (Houses.N | Houses.E | Houses.W)
               && Top(hx + 4, front).Mask == (Houses.N | Houses.W) && Faces(hx + 2, front)[1].Shade,
             "one roof over the block: ridge at the back, eave at the front, verges at the ends, the top storey in its shadow");
+        Check(Houses.CastHeight(_o, hx, front) == 3 && Houses.CastHeight(_o, hx, front + 1) == 0,
+            "for its shadow a roofed column stands its storeys and one more for the roof");
         Check(Houses.All(_o).Count == 0, "no door, no house yet");
 
         From(hx, front, Direction.North); Give(WorldObjectType.Door);
@@ -927,6 +930,27 @@ public static class TechTreeSim
     // Generated worlds (World/WorldGen.cs), checked from the emitted map text alone over many
     // seeds: same seed same world; keys before locks; every tier's resources somewhere a hammer
     // gets you; the map loads; a wanderer can find a way in.
+    // World/Heights.cs: rock stands up in storeys, rising toward the heart of a mass.
+    private static void HeightChecks()
+    {
+        Console.WriteLine("-- Heights");
+        const int N = 15;
+        var l0 = new char[N, N]; var l1 = new char[N, N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                l0[y, x] = 'g';
+                bool rock = (x >= 2 && x <= 12 && y >= 2 && y <= 12) || (y == 0 && x <= 3);
+                l1[y, x] = rock ? (y + 1 < N && x >= 2 && x <= 12 && y + 1 <= 12 ? 'm' : 'M') : '*';
+            }
+        var m = new TileMap(l0, l1, MapLoader.OverworldDefs);
+        Check(m.RockHeight(2, 7) == 1 && m.RockHeight(3, 7) == 1 && m.RockHeight(4, 7) == 2 && m.RockHeight(6, 7) == 3 && m.RockHeight(7, 7) == 3,
+            "rock rises toward the heart of a mass: a storey at its edge, two further in, three in the middle");
+        Check(m.RockHeight(0, 7) == 0 && m.RockHeight(-1, 7) == Heights.MaxStoreys && m.RockHeight(1, 0) == 1,
+            "open ground stands no height; off the map counts as tall rock (no face shows at the edge), rock along it as any other");
+        Check(m.IsRock(7, 12) && m.IsCliffFace(7, 12) && !m.IsCliffFace(7, 11), "the foot of a cliff is still its face, where stone is quarried");
+    }
+
     private static void WorldGenChecks()
     {
         Console.WriteLine("-- Worldgen");

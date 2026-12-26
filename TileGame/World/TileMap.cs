@@ -27,6 +27,43 @@ public class TileMap
         Height = layer0.GetLength(0);
         Width = layer0.GetLength(1);
         Terrain = terrain ?? new QuarterTerrain(Width, Height);
+        _rockHeight = RockHeights();
+    }
+
+    // Natural rock stands up in storeys (World/Heights.cs), rising toward the middle of a mass: a
+    // storey within two tiles of open ground, two a little further in, three in the heart of it, so
+    // a big mass of rock is a terraced mountain. Off the map counts as tall rock, so no face shows
+    // at the map's edge.
+    private readonly int[,] _rockHeight;
+    public int RockHeight(int x, int y) =>
+        x < 0 || y < 0 || x >= Width || y >= Height ? Heights.MaxStoreys : _rockHeight[y, x];
+
+    private int[,] RockHeights()
+    {
+        var d = new int[Height, Width];
+        var q = new Queue<(int X, int Y)>();
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                if (!IsRock(x, y)) q.Enqueue((x, y));
+                else d[y, x] = int.MaxValue;
+        while (q.Count > 0)                                     // distance to open ground, 8 ways
+        {
+            var (x, y) = q.Dequeue();
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= Width || ny >= Height || d[ny, nx] <= d[y, x] + 1) continue;
+                    d[ny, nx] = d[y, x] + 1;
+                    q.Enqueue((nx, ny));
+                }
+        }
+        var h = new int[Height, Width];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                h[y, x] = d[y, x] == 0 ? 0 : d[y, x] == int.MaxValue ? Heights.MaxStoreys
+                    : Math.Min(Heights.MaxStoreys, 1 + (d[y, x] - 1) / 2);
+        return h;
     }
 
     // A cliff face: rock seen from the front, with open ground below it (where stone is quarried).
@@ -59,41 +96,10 @@ public class TileMap
 
         DrawLayer(_layer0, sb, sheet, startX, startY, endX, endY);
         if (terrainSheets != null) Terrain.Draw(sb, terrainSheets, cameraPos, viewPixelW, viewPixelH, timeSeconds);
-        if (pixel != null) DrawCastShadows(sb, pixel, startX, startY, endX, endY);
-        DrawLayer(_layer1, sb, sheet, startX, startY, endX, endY);
-        if (pixel != null) DrawRockRims(sb, pixel, startX, startY, endX, endY);
+        DrawLayer(_layer1, sb, sheet, startX, startY, endX, endY);   // rock draws as columns (Game1.AddRock)
     }
 
-    // Natural rock gets a dark rim where it meets open ground at its sides and top, so a mass of
-    // rock reads as standing up out of the grass and not as paving (its foot already has a face).
-    private bool IsRock(int x, int y) => x < 0 || y < 0 || x >= Width || y >= Height || _layer1[y, x] is 'm' or 'M';
-
-    private void DrawRockRims(SpriteBatch sb, Texture2D pixel, int x0, int y0, int x1, int y1)
-    {
-        var rim = Color.Black * 0.45f;
-        for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++)
-            {
-                if (!IsRock(x, y) || x < 0) continue;
-                int px = x * TileSize, py = y * TileSize;
-                if (!IsRock(x - 1, y)) sb.Draw(pixel, new Rectangle(px, py, 1, TileSize), rim);
-                if (!IsRock(x + 1, y)) sb.Draw(pixel, new Rectangle(px + TileSize - 1, py, 1, TileSize), rim);
-                if (!IsRock(x, y - 1)) sb.Draw(pixel, new Rectangle(px, py, TileSize, 1), rim);
-            }
-    }
-
-    // A rock face casts a shadow on the ground at its foot: the top of the tile below is darkened,
-    // most at the face and fading out (the ARC cast-shadow convention).
-    private void DrawCastShadows(SpriteBatch sb, Texture2D pixel, int x0, int y0, int x1, int y1)
-    {
-        for (int y = Math.Max(1, y0); y < y1; y++)
-            for (int x = x0; x < x1; x++)
-            {
-                if (_layer1[y - 1, x] != 'M' || IsWall(x, y)) continue;
-                for (int r = 0; r < 5; r++)
-                    sb.Draw(pixel, new Rectangle(x * TileSize, y * TileSize + r, TileSize, 1), Color.Black * (0.34f - r * 0.06f));
-            }
-    }
+    public bool IsRock(int x, int y) => x < 0 || y < 0 || x >= Width || y >= Height || _layer1[y, x] is 'm' or 'M';
 
     private void DrawLayer(char[,] layer, SpriteBatch sb, Texture2D sheet, int x0, int y0, int x1, int y1)
     {
@@ -101,7 +107,7 @@ public class TileMap
         {
             for (int x = x0; x < x1; x++)
             {
-                if (!_defs.TryGetValue(layer[y, x], out var def)) continue;
+                if (layer[y, x] is 'm' or 'M' || !_defs.TryGetValue(layer[y, x], out var def)) continue;
                 var src = def.SourceRect;
                 if (def.Variants is { Length: > 0 } v)
                 {

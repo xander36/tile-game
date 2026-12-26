@@ -341,6 +341,57 @@ def rock_tiles(style, variant=0):
     return top, face
 
 
+def rock_face(style, variant, foot):
+    """A storey of rock face, 16x16, repeating up a cliff: uneven vertical columns lit on their left
+    and shaded on their right, crossed by a bedding seam; the bottom storey (foot) darkens to the
+    ground and frays into scree."""
+    P = ROCK_ARC if style.name == 'arc' else ROCK_BLEND
+    img = Image.new('RGBA', (16, 16))
+    px = img.load()
+    edges, x = [], 0
+    while x < 16:
+        edges.append(x)
+        x += 4 + int(hash01(x, 69 + variant * 7) * 5)
+    bed = 5 + int(hash01(variant, 71) * 6)
+    for y in range(16):
+        for x in range(16):
+            left = max(e for e in edges if e <= x)
+            right = min((e for e in edges if e > x), default=16) - 1
+            if x == left:
+                c = P['side'][2]
+            elif x == right:
+                c = P['side'][0]
+            else:
+                c = P['side'][1]
+            if y == bed and hash01(left, 73 + variant) > 0.35:
+                c = P['seam']                                 # a bedding plane running across
+            elif y == bed + 1 and x != right and hash01(left, 73 + variant) > 0.35:
+                c = P['side'][2]
+            if x == right and 2 + int(hash01(left, 89 + variant) * 6) <= y <= 9 + int(hash01(left, 91 + variant) * 6):
+                c = P['seam']                                 # the crack between columns
+            if hash01(x, y, 87 + variant) > 0.95 and x not in (left, right):
+                c = P['seam']
+            if foot:
+                if y >= 11 and x != left:
+                    c = P['side'][0]
+                if y >= 14 and hash01(x, y, 93 + variant) > 0.5:
+                    c = P['slabs'][0] if hash01(x, y, 95) > 0.6 else P['seam']   # scree at the foot
+            px[x, y] = c
+    return img
+
+
+def rock_columns(style):
+    """64x32: rock as columns of storeys, the way walls are drawn (World/Heights.cs): row 0 the top in
+    three variants; row 1 an upper storey of face and a bottom one (foot), in two variants."""
+    sheet = Image.new('RGBA', (64, 32))
+    for v in range(3):
+        sheet.paste(rock_tiles(style, v)[0], (16 * v, 0))
+    for v in range(2):
+        sheet.paste(rock_face(style, v, False), (32 * v, 16))
+        sheet.paste(rock_face(style, v, True), (32 * v + 16, 16))
+    return sheet
+
+
 def overworld_sheet(style):
     """Ground sheet in the original 112x32 layout, plus the rock cells in two of its empty slots
     (see add_rock). ARC = Alexander's own sheet unchanged, with the rock added."""
@@ -499,6 +550,8 @@ def main():
             sheets[m] = material_sheet(st, m)
             sheets[m].save(os.path.join(d, m + '.png'))
         overworld_sheet(st).save(os.path.join(d, 'overworld_tiles.png'))   # ARC: the original + rock cells
+        if st.name != 'arc':                                             # the one style the game draws
+            rock_columns(st).save(os.path.join(d, 'rock_columns.png'))
         print('wrote', d)
         if a.check:
             for m in MATERIALS:

@@ -54,6 +54,7 @@ public class Game1 : Game
     private Texture2D _ratSheet;
     private Texture2D _playerSheet;
     private Texture2D _playerLiftingSheet;
+    private Texture2D _rockSheet;                    // natural rock as columns of storeys (tools/quarter_art.py rock_columns)
     private Texture2D _doorFit, _windowFit;          // fitted onto a house wall (Houses.Door, WinL/WinR)
     private readonly Dictionary<WorldObjectType, Texture2D> _capSheets = new();   // a bare wall's top (<wall>_top)
     private Texture2D _fontSheet;
@@ -163,6 +164,7 @@ public class Game1 : Game
             [WorldObjectType.Table]      = Content.Load<Texture2D>("objects/table"),
             [WorldObjectType.Boulder]    = Content.Load<Texture2D>("objects/boulder"),
         };
+        _rockSheet = Content.Load<Texture2D>("terrain/blend/rock_columns");
         _terrainSheets = Array.ConvertAll(QuarterTerrain.Materials, m => Content.Load<Texture2D>("terrain/blend/" + m.Name.ToLowerInvariant()));
         _groundSheet = Content.Load<Texture2D>("terrain/blend/overworld_tiles");
 
@@ -621,6 +623,7 @@ public class Game1 : Game
             _terrainSheets, _time, _hud.Pixel);
         scene.Objects.DrawFloor(_spriteBatch, _objectSprites, _camera.Position, ViewW, ViewH, (float)_time);
         scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites, _camera.Position, ViewW, ViewH);
+        DrawHeightShadows(scene);
 
         DrawBuildGhost(scene);
         DrawYSorted(scene);
@@ -689,6 +692,7 @@ public class Game1 : Game
         scene.Map.Draw(_spriteBatch, _groundSheet, Vector2.Zero, ViewW, ViewH, _terrainSheets, 0, _hud.Pixel);
         scene.Objects.DrawFloor(_spriteBatch, _objectSprites, Vector2.Zero, ViewW, ViewH, 0f);
         scene.Objects.DrawGroundClutter(_spriteBatch, _objectSprites, Vector2.Zero, ViewW, ViewH);
+        DrawHeightShadows(scene);
         var cur = _currentScene; _currentScene = Scene.Overworld;
         DrawYSorted(scene);
         _currentScene = cur;
@@ -898,6 +902,77 @@ public class Game1 : Game
         });
     }
 
+    // Natural rock, drawn as columns of storeys the way walls are (World/Heights.cs): each storey of
+    // face that shows (the bottom one with its foot), edged where the face beside it doesn't run on,
+    // then the top, h rows up, rimmed where it stands above its neighbours. Tiles below the view
+    // reach up into it, so the rows looked at run a few past its bottom.
+    private void AddRock(List<(float SortY, Action Draw)> drawables, TileMap map, List<(Rectangle Rect, float Sort, bool IsPlayer)> bodies)
+    {
+        const int T = TileMap.TileSize;
+        int x0 = Math.Max(0, (int)(_camera.Position.X / T) - 1), y0 = Math.Max(0, (int)(_camera.Position.Y / T) - 1);
+        // Rock just past the map's bottom edge draws its top too, so the mountain runs on off the map.
+        int x1 = Math.Min(map.Width, x0 + ViewW / T + 3), y1 = Math.Min(map.Height + Heights.MaxStoreys, y0 + ViewH / T + 3 + Heights.MaxStoreys);
+        int Ht(int x, int y) => map.IsRock(x, y) ? map.RockHeight(x, y) : 0;
+        bool FaceAt(int x, int y, int k) => k < Ht(x, y) && Ht(x, y + 1) <= k;
+        var edge = Color.Black * 0.45f;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int h = Ht(x, y);
+                if (h == 0) continue;
+                int front = Ht(x, y + 1);
+                uint hash = (uint)(x * 73856093 ^ y * 19349663);
+                hash ^= hash >> 13;
+                float sort = (y + 1) * T;
+                var steps = new List<Action>();
+                Color Tint(Rectangle dest) =>
+                    bodies.Any(b => sort > b.Sort && Rectangle.Intersect(dest, b.Rect) is var o && o.Width * o.Height > 40) ? Color.White * 0.55f : Color.White;
+                for (int k = front; k < h; k++)
+                {
+                    var dest = new Rectangle(x * T, (y - k) * T, T, T);
+                    var src = new Rectangle((int)(hash % 2) * 2 * T + (k == 0 ? T : 0), T, T, T);
+                    var tint = Tint(dest);
+                    bool openL = !FaceAt(x - 1, y, k), openR = !FaceAt(x + 1, y, k), arris = k == h - 1;
+                    steps.Add(() =>
+                    {
+                        _spriteBatch.Draw(_rockSheet, dest, src, tint);
+                        if (arris) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, T, 1), Color.White * (0.18f * tint.A / 255f));
+                        if (openL) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, 1, T), edge);
+                        if (openR) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.Right - 1, dest.Y, 1, T), edge);
+                    });
+                }
+                if (front <= h)
+                {
+                    var dest = new Rectangle(x * T, (y - h) * T, T, T);
+                    var src = new Rectangle((int)(hash % 3) * T, 0, T, T);
+                    float lit = 0.84f + 0.08f * (h - 1);              // higher ground catches more light
+                    var tint = Tint(dest);
+                    tint = new Color((byte)(tint.R * lit), (byte)(tint.G * lit), (byte)(tint.B * lit), tint.A);
+                    bool n = Ht(x, y - 1) < h, w = Ht(x - 1, y) < h, e = Ht(x + 1, y) < h;
+                    steps.Add(() =>
+                    {
+                        _spriteBatch.Draw(_rockSheet, dest, src, tint);
+                        if (n) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, T, 1), edge);
+                        if (w) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.X, dest.Y, 1, T), edge);
+                        if (e) _spriteBatch.Draw(_hud.Pixel, new Rectangle(dest.Right - 1, dest.Y, 1, T), edge);
+                    });
+                }
+                drawables.Add((sort, () => { foreach (var step in steps) step(); }));
+            }
+    }
+
+    // Everything that stands up casts its shadow on the open ground at its foot (World/Heights.cs).
+    private void DrawHeightShadows(SceneState scene)
+    {
+        const int T = TileMap.TileSize;
+        int x0 = Math.Max(0, (int)(_camera.Position.X / T) - 1), y0 = Math.Max(0, (int)(_camera.Position.Y / T) - 1);
+        int x1 = Math.Min(scene.Map.Width, x0 + ViewW / T + 3), y1 = Math.Min(scene.Map.Height, y0 + ViewH / T + 3);
+        var objects = scene.Objects;
+        var map = scene.Map;
+        Heights.DrawShadows(_spriteBatch, _hud.Pixel, (x, y) => Math.Max(Houses.CastHeight(objects, x, y), map.IsRock(x, y) ? map.RockHeight(x, y) : 0),
+            (x, y) => !scene.Map.IsWall(x, y), x0, y0, x1, y1);
+    }
+
     // A toast the moment a house stands complete: "HOUSE 4x3: ROOM FOR 2".
     private readonly HashSet<Point> _houses = new();
     private WorldObjectMap _housesOf;
@@ -924,6 +999,7 @@ public class Game1 : Game
             .Select(b => (Rect: new Rectangle((int)b.Position.X + 3, (int)b.Position.Y - 6, 10, 20), Sort: b.Position.Y + TileMap.TileSize, IsPlayer: b == _player))
             .ToList();
 
+        AddRock(drawables, scene.Map, bodies);
         foreach (var (pos, obj) in scene.Objects.VisibleBlocking(_camera.Position, ViewW, ViewH))
         {
             Texture2D texture;

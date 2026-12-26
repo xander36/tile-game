@@ -37,6 +37,7 @@ ARCRPG's image folder.
 | `TileGame/Content/terrain/blend/stone.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
 | `TileGame/Content/terrain/blend/water.png` | Claude, drawn by code in `tools/quarter_art.py` (ARC/GBA blend: original palette and patterns); no source image | 2026-12-22 |
 | `TileGame/Content/terrain/blend/overworld_tiles.png` | Claude, drawn by code in `tools/quarter_art.py` (blend-style grass, sand and ARCRPG brick grammar, plus natural rock top/face cells); no source image | 2026-12-22 |
+| `TileGame/Content/terrain/blend/rock_columns.png` | Claude, drawn by code in `tools/quarter_art.py` (rock as columns of storeys: tops, faces, a foot); no source image | 2026-12-25 |
 | `TileGame/Content/terrain/arc/overworld_tiles.png` | Alexander's `TileGame/Content/overworld_tiles.png` unchanged, plus two natural rock cells (top, face) drawn by Claude in code in `tools/quarter_art.py`, in ARCRPG's cave greys | 2026-12-23 |
 | `TileGame/Content/objects/blend/tree_0.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |
 | `TileGame/Content/objects/blend/tree_1.png` | Claude, drawn by code in `tools/tree_art.py` (blend style); no source image | 2026-12-22 |

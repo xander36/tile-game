@@ -5,7 +5,7 @@ Design: `tech-tree.md`. All objects, rules and station recipes live in one data 
 `TileGame/World/Interactions.cs` (the `(held, target) -> outcome` table), so anything one can
 do, the other can.
 
-Check it all with `cd TileGame && NP_SIM=1 dotnet run` (202 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds; real map).
+Check it all with `cd TileGame && NP_SIM=1 dotnet run` (206 checks: tiers 0-4, the beast, networks, villager jobs, big structures and kits, houses, swings and falling, bodies, worldgen over 40 seeds, heights; real map).
 Watch it with `NP_DEMO=village NP_SCRIPT=../tools/village_demo.txt` (a pre-built settlement),
 or `NP_WORLD=gen NP_SEED=1 NP_SCRIPT=../tools/worldgen_demo.txt` (a generated world).
 Play it through with `tools/playtest.sh [seeds]` (see "Playtesting" below).
@@ -22,6 +22,17 @@ cleared (the fewest needed). Every world is checked keys-before-locks
 and rerolled if not. F5 makes the next world. `NP_SEED=n` picks one, `NP_WORLD=map` forces the
 hand-made map (demos and the sim use it by default), `NP_WORLDMAP=out.png` renders the whole
 map and exits, `NP_WORLDTXT=dir` writes it as map text.
+
+Height (`World/Heights.cs`): anything standing up has a height in storeys, a storey being one tile
+tall on screen, and is drawn by the same rules whatever it is. Storey k of a tile's face shows where
+the tile in front stands lower than k; its top shows h rows up, over the ground behind, and turns
+see-through over whoever walks there. Everything casts a shadow down and to the right on the open
+ground at its foot, 5 px a storey (a roof adds one), slanted at its leading edge, merging with its
+neighbours'. Built columns (houses, walls) and natural rock both follow it. Rock rises toward the
+heart of a mass, a storey within two tiles of open ground, two a little further in, three in the
+middle, so big masses are terraced mountains, higher ground lit a little brighter
+(`TileMap.RockHeight`; `terrain/blend/rock_columns.png` from `tools/quarter_art.py`). Collision
+is as before: all rock is solid, and its foot is still the cliff face stone is quarried from.
 
 ## Tools, items, sound
 

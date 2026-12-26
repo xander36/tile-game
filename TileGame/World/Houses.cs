@@ -43,7 +43,7 @@ public static class Houses
     // Roof and cap sheets: frame (mask % 4, mask / 4), mask = the sides it runs on, N1 E2 S4 W8.
     public const int Left = 0, Mid = 1, Right = 2, Single = 3;
     public const int N = 1, E = 2, S = 4, W = 8;
-    public const int MaxStoreys = 3;
+    public const int MaxStoreys = Heights.MaxStoreys;
     public const int StoreyTilesPerRoom = 8;
 
     public sealed record House(Point Door, HashSet<(int X, int Y)> Tiles, int W, int H, int Storeys, int Room)
@@ -82,6 +82,9 @@ public static class Houses
     public static House At(WorldObjectMap m, int x, int y) => Of(m).All.FirstOrDefault(h => h.Tiles.Contains((x, y)));
     public static WorldObject PieceAt(WorldObjectMap m, int x, int y) => Of(m).Pieces.TryGetValue((x, y), out var p) ? p : null;
     public static int Height(WorldObjectMap m, int x, int y) => H(Of(m).Pieces, x, y);
+    // How tall a column stands for its shadow (World/Heights.cs): its storeys, and a roof adds one.
+    public static int CastHeight(WorldObjectMap m, int x, int y) =>
+        Of(m).Pieces.TryGetValue((x, y), out var o) ? o.Storeys.Count + (o.Roof != null ? 1 : 0) : 0;
 
     // Every home in the world: huts first, then houses.
     public static IEnumerable<Home> Homes(WorldObjectMap m)

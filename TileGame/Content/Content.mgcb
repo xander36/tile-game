@@ -337,6 +337,18 @@
 /processorParam:TextureFormat=Color
 /build:terrain/blend/overworld_tiles.png
 
+#begin terrain/blend/rock_columns.png
+/importer:TextureImporter
+/processor:TextureProcessor
+/processorParam:ColorKeyColor=255,0,255,255
+/processorParam:ColorKeyEnabled=True
+/processorParam:GenerateMipmaps=False
+/processorParam:PremultiplyAlpha=True
+/processorParam:ResizeToPowerOfTwo=False
+/processorParam:MakeSquare=False
+/processorParam:TextureFormat=Color
+/build:terrain/blend/rock_columns.png
+
 #begin objects/blend/tree_0.png
 /importer:TextureImporter
 /processor:TextureProcessor
